@@ -1,9 +1,9 @@
 @echo off
 setlocal
-title TorchTube Automator v2.2.0 - Galaxy Note 9 Installer
+title TorchTube Automator v2.3.0 - Galaxy Note 9 Installer
 
 echo ========================================================
-echo   TorchTube Automator v2.2.0 - Galaxy Note 9 Installer
+echo   TorchTube Automator v2.3.0 - Galaxy Note 9 Installer
 echo ========================================================
 echo.
 
@@ -29,9 +29,9 @@ exit /b 1
 :found_adb
 echo [OK] Using ADB: "%ADB_EXE%"
 
-:: Locate APK (prefer versioned v2.2.0 APK)
+:: Locate APK (prefer versioned v2.3.0 APK)
 set "SCRIPT_DIR=%~dp0"
-set "APK_PATH=%SCRIPT_DIR%dist\TorchTubeAutomator-v2.2.0.apk"
+set "APK_PATH=%SCRIPT_DIR%dist\TorchTubeAutomator-v2.3.0.apk"
 if not exist "%APK_PATH%" (
     set "APK_PATH=%SCRIPT_DIR%dist\TorchTubeAutomator.apk"
 )
@@ -67,7 +67,7 @@ echo [OK] Connected device: %DEVICE_FOUND%
 echo.
 
 :: Install APK
-echo Installing TorchTube Automator v2.2.0...
+echo Installing TorchTube Automator v2.3.0...
 "%ADB_EXE%" -s %DEVICE_FOUND% install -r "%APK_PATH%"
 if errorlevel 1 (
     echo [ERROR] APK installation failed.
@@ -83,10 +83,10 @@ echo Granting permissions and background exemptions...
 "%ADB_EXE%" -s %DEVICE_FOUND% shell appops set com.torchtube.automator SYSTEM_ALERT_WINDOW allow 2>nul
 "%ADB_EXE%" -s %DEVICE_FOUND% shell dumpsys deviceidle whitelist +com.torchtube.automator >nul 2>&1
 
-echo Launching TorchTube Automator v2.2.0...
+echo Launching TorchTube Automator v2.3.0...
 "%ADB_EXE%" -s %DEVICE_FOUND% shell am start -n com.torchtube.automator/.MainActivity >nul 2>&1
 
 echo.
-echo [DONE] TorchTube Automator v2.2.0 installed and launched on %DEVICE_FOUND%!
+echo [DONE] TorchTube Automator v2.3.0 installed and launched on %DEVICE_FOUND%!
 pause
 exit /b 0

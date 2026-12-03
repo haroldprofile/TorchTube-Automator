@@ -25,6 +25,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.journeyapps.barcodescanner.ScanContract
@@ -139,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         bindListenerSection()
         bindManualAndHardwareControls()
         bindRemoteTab()
+        bindUpdaterSection()
     }
 
     override fun onResume() {
@@ -165,12 +167,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindInitialState() {
-        val versionName = try {
-            @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.0"
-        } catch (_: Exception) {
-            "2.2.0"
-        }
+        val versionName = currentAppVersion()
         binding.tvAppVersion.text = "v$versionName"
         binding.tvAboutVersion.text = "Version $versionName"
 
@@ -1113,4 +1110,125 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatTime(hour: Int, minute: Int): String =
         String.format(Locale.US, "%02d:%02d", hour, minute)
+
+    private fun currentAppVersion(): String {
+        return try {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.3.0"
+        } catch (_: Exception) {
+            "2.3.0"
+        }
+    }
+
+    private fun bindUpdaterSection() {
+        binding.btnCheckUpdates.setOnClickListener {
+            checkForUpdates(manual = true)
+        }
+        val now = System.currentTimeMillis()
+        if (now - prefs.lastUpdateCheckMs >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
+            checkForUpdates(manual = false)
+        }
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        if (manual) {
+            binding.btnCheckUpdates.isEnabled = false
+            binding.tvUpdateStatus.visibility = View.VISIBLE
+            binding.tvUpdateStatus.text = "Checking GitHub Releases..."
+        }
+        val current = currentAppVersion()
+        Thread({
+            val result = AppUpdater.checkLatestRelease(current)
+            runOnUiThread {
+                if (manual) binding.btnCheckUpdates.isEnabled = true
+                when (result) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        prefs.lastUpdateCheckMs = System.currentTimeMillis()
+                        if (manual) {
+                            binding.tvUpdateStatus.visibility = View.VISIBLE
+                            binding.tvUpdateStatus.text = "Update available: ${result.release.tagName}"
+                        }
+                        if (!isFinishing && !isDestroyed) {
+                            showUpdateDialog(result.release)
+                        }
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        prefs.lastUpdateCheckMs = System.currentTimeMillis()
+                        if (manual) {
+                            binding.tvUpdateStatus.visibility = View.VISIBLE
+                            binding.tvUpdateStatus.text = "Up to date (v${result.currentVersion})"
+                        }
+                    }
+                    is UpdateCheckResult.Error -> {
+                        if (manual) {
+                            binding.tvUpdateStatus.visibility = View.VISIBLE
+                            binding.tvUpdateStatus.text = result.message
+                        }
+                    }
+                }
+            }
+        }, "TorchTube-UpdateCheck").start()
+    }
+
+    private fun showUpdateDialog(release: ReleaseInfo) {
+        val notes = release.releaseNotes.ifBlank { "A newer version of TorchTube Automator is ready." }
+            .take(800)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.update_available_title, release.tagName))
+            .setMessage(notes)
+            .setPositiveButton(R.string.btn_update_now) { _, _ ->
+                val apkUrl = release.apkDownloadUrl
+                if (apkUrl == null) {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)))
+                    return@setPositiveButton
+                }
+                if (!packageManager.canRequestPackageInstalls()) {
+                    Toast.makeText(
+                        this,
+                        "Allow installing updates for TorchTube, then tap Update Now again.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                    return@setPositiveButton
+                }
+                downloadAndInstallUpdate(apkUrl, release.versionName)
+            }
+            .setNegativeButton(R.string.btn_later, null)
+            .show()
+    }
+
+    private fun downloadAndInstallUpdate(apkUrl: String, versionName: String) {
+        binding.btnCheckUpdates.isEnabled = false
+        binding.tvUpdateStatus.visibility = View.VISIBLE
+        binding.tvUpdateStatus.text = "Downloading update v$versionName..."
+
+        Thread({
+            try {
+                val apkFile = AppUpdater.downloadApk(this, apkUrl, versionName) { pct ->
+                    runOnUiThread {
+                        binding.tvUpdateStatus.text = if (pct >= 0) {
+                            "Downloading update: $pct%"
+                        } else {
+                            "Downloading update..."
+                        }
+                    }
+                }
+                runOnUiThread {
+                    binding.btnCheckUpdates.isEnabled = true
+                    binding.tvUpdateStatus.text = "Ready to install v$versionName"
+                    AppUpdater.installApk(this, apkFile)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    binding.btnCheckUpdates.isEnabled = true
+                    binding.tvUpdateStatus.text = "Download failed: ${e.message ?: "error"}"
+                }
+            }
+        }, "TorchTube-UpdateDownload").start()
+    }
 }

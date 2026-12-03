@@ -2,6 +2,12 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.3.0] - 2026-12-03
+### Added
+- **In-App Self-Updater (`AppUpdater` + `FileProvider`):** Automatically checks GitHub Releases on launch (throttled to once every 12 hours) plus a manual **Check for Updates** button in the **About** card. Prompts with release notes, downloads the APK with live progress, and launches Android's native installer directly.
+- **GitHub Actions Release Pipeline (`.github/workflows/release.yml`):** Pushing any `v*` tag automatically runs unit tests, builds the APK (with optional permanent release keystore signing via GitHub Secrets), and publishes a GitHub Release with the APK attached.
+- **Unit Tests:** Added `AppUpdaterTest` covering semver comparisons and GitHub Release JSON parsing.
+
 ## [2.2.0] - 2026-12-03
 ### Added
 - **YouTube Audio-Only Mode (Meld-style):** Added a toggle (`Play YouTube as background audio`) powered by `NewPipeExtractor` + built-in `MediaPlayer` (`PARTIAL_WAKE_LOCK`) to play YouTube video and playlist audio streams directly in the background even while the phone is locked.

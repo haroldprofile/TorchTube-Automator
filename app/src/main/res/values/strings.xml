@@ -97,6 +97,10 @@
     <string name="section_about_title">About</string>
     <string name="about_developer">Developed by Harold Trinidad</string>
     <string name="about_description">Automates synchronized flashlight and YouTube or local playlist playback via exact schedules, voice commands, 3-clap detection, and Wi-Fi/Bluetooth remote control.</string>
+    <string name="btn_check_updates">Check for Updates</string>
+    <string name="update_available_title">Update Available (%1$s)</string>
+    <string name="btn_update_now">Update Now</string>
+    <string name="btn_later">Later</string>
 
     <string name="notif_channel_name">Background Listener &amp; Remote Host</string>
     <string name="notif_channel_desc">Keeps 3-clap, voice detection, or remote control host active</string>

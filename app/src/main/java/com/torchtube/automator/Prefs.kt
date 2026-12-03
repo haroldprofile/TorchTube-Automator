@@ -273,6 +273,10 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_YOUTUBE_AUDIO_ONLY, false)
         set(value) = prefs.edit().putBoolean(KEY_YOUTUBE_AUDIO_ONLY, value).apply()
 
+    var lastUpdateCheckMs: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, value).apply()
+
     companion object {
         const val DEFAULT_URL = "https://www.youtube.com/watch?v=jfKfPfyJRdk"
         const val DEFAULT_VOICE_PHRASE = "lights and video"
@@ -307,5 +311,6 @@ class Prefs(context: Context) {
         private const val KEY_REMOTE_USE_BT = "remote_use_bt"
         private const val KEY_REMOTE_BT_ADDRESS = "remote_bt_address"
         private const val KEY_YOUTUBE_AUDIO_ONLY = "youtube_audio_only"
+        private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
     }
 }

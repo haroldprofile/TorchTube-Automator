@@ -1,10 +1,11 @@
-# TorchTube Automator (`v2.2.0`)
+# TorchTube Automator (`v2.3.0`)
 
 A native Android utility in **Kotlin** (Material 3 XML Views, `minSdk 26`, `targetSdk 33`, `compileSdk 34`, optimized for **Samsung Galaxy Note 9 / Android 10**) that synchronizes the rear camera flashlight (`CameraManager` torch mode) with YouTube, Spotify, or local background music playback.
 
 Developed by **Harold Trinidad**.
 
-## Features (`v2.2.0`)
+## Features (`v2.3.0`)
+- **In-App Self-Updater (GitHub Releases):** Auto-checks for new releases (once every 12h) and includes a **Check for Updates** button in **About**, downloading & launching the Android APK installer directly via `FileProvider`.
 - **Synchronized Routine Execution (`RoutineExecutor` & `WakeAndLaunchActivity`):**
   - **Routine Action Modes:** Choose **Both**, **Media Only**, or **Flashlight** (`STOP` matches the active mode).
   - **START:** Wakes screen, turns on rear flashlight, applies optional startup media volume, and plays either local playlist / YouTube Audio-Only / YouTube / Spotify.
@@ -32,7 +33,27 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 ```
 
 - Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`
-- Unit tests (`31` tests across 8 suites): `app/src/test/java/com/torchtube/automator/`
+- Unit tests (`34` tests across 9 suites): `app/src/test/java/com/torchtube/automator/`
+
+## Publishing Releases (CI/CD Best Practice)
+Pushing any `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs unit tests, builds the APK, and publishes a GitHub Release so installed apps automatically detect and download the update:
+
+```powershell
+git tag -a v2.3.0 -m "Release v2.3.0"
+git push origin main --tags
+```
+
+### Permanent Release Signing (Recommended for In-Place Updates)
+Android only allows in-place updates without uninstalling if every release APK uses the same signing key:
+1. Generate a keystore once:
+   ```powershell
+   keytool -genkeypair -v -keystore release.keystore -alias torchtube -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. Base64-encode `release.keystore` (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Clipboard`) and add 4 GitHub Repository Secrets under **Settings → Secrets and variables → Actions**:
+   - `KEYSTORE_BASE64`
+   - `KEYSTORE_PASSWORD`
+   - `KEY_ALIAS` (`torchtube`)
+   - `KEY_PASSWORD`
 
 ## Sideload onto Samsung Galaxy Note 9
 1. Enable **USB debugging** on your Note 9 (**Settings → Developer options**).

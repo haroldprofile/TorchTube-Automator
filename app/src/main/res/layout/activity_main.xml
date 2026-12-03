@@ -62,7 +62,7 @@
                     android:background="@color/tt_primary_container"
                     android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
-                    android:text="v2.2.0"
+                    android:text="v2.3.0"
                     android:textColor="@color/tt_on_primary_container"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -1213,7 +1213,7 @@
                                     android:id="@+id/tvAboutVersion"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Version 2.2.0"
+                                    android:text="Version 2.3.0"
                                     android:textColor="@color/tt_text_secondary"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -1235,6 +1235,23 @@
                             android:text="@string/about_description"
                             android:textColor="@color/tt_text_secondary"
                             android:textSize="12sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCheckUpdates"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/btn_check_updates" />
+
+                        <TextView
+                            android:id="@+id/tvUpdateStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textColor="@color/tt_accent_cyan"
+                            android:textSize="12sp"
+                            android:visibility="gone" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
