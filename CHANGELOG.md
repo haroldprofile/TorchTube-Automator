@@ -2,6 +2,10 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.4.1] - 2026-12-03
+### Changed
+- **Minimalist Dark-Mode App Icon:** Replaced launcher icon (`ic_launcher_foreground`) and in-app brand emblem (`ic_brand_logo`) with the new amber play-flame + electric-cyan wireless wave emblem on a seamless dark-navy (`#141B29`) adaptive icon background (`ic_launcher_bg`).
+
 ## [2.4.0] - 2026-12-03
 ### Fixed
 - **Cleartext LAN HTTP Fix:** Enabled `android:usesCleartextTraffic="true"` in `AndroidManifest.xml` so Same Wi-Fi remote requests to local IP addresses (e.g., `http://172.107.15.184:8765`) work without `ERR:CLEARTEXT HTTP traffic not permitted`.
