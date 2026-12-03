@@ -63,7 +63,7 @@
                     android:background="?attr/colorPrimaryContainer"
                     android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
-                    android:text="v2.4.1"
+                    android:text="v2.4.2"
                     android:textColor="?attr/colorOnPrimaryContainer"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -1290,7 +1290,7 @@
                                     android:id="@+id/tvAboutVersion"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Version 2.4.1"
+                                    android:text="Version 2.4.2"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -1697,76 +1697,137 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:orientation="horizontal">
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:orientation="horizontal"
+                            android:paddingVertical="4dp">
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnRemoteStart"
                                 android:layout_width="0dp"
-                                android:layout_height="52dp"
+                                android:layout_height="56dp"
                                 android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
+                                android:background="@drawable/bg_remote_3d_primary"
+                                android:elevation="6dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:stateListAnimator="@null"
                                 android:text="@string/btn_manual_start"
-                                app:cornerRadius="14dp" />
+                                android:textColor="@color/tt_on_primary"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null"
+                                app:strokeWidth="0dp" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnRemoteStop"
-                                style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="0dp"
-                                android:layout_height="52dp"
+                                android:layout_height="56dp"
                                 android:layout_marginStart="6dp"
                                 android:layout_weight="1"
+                                android:background="@drawable/bg_remote_3d_danger"
+                                android:elevation="6dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:stateListAnimator="@null"
                                 android:text="@string/btn_manual_stop"
-                                app:cornerRadius="14dp" />
+                                android:textColor="#FFFFFF"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null"
+                                app:strokeWidth="0dp" />
                         </LinearLayout>
 
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="horizontal">
+                            android:layout_marginTop="6dp"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:orientation="horizontal"
+                            android:paddingVertical="4dp">
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnRemotePrev"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
-                                android:layout_height="wrap_content"
+                                android:layout_height="48dp"
                                 android:layout_marginEnd="4dp"
                                 android:layout_weight="1"
-                                android:text="@string/btn_prev_track" />
+                                android:background="@drawable/bg_remote_3d_surface"
+                                android:elevation="4dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="6dp"
+                                android:stateListAnimator="@null"
+                                android:text="@string/btn_prev_track"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null"
+                                app:strokeWidth="0dp" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnRemoteNext"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
-                                android:layout_height="wrap_content"
+                                android:layout_height="48dp"
                                 android:layout_marginHorizontal="4dp"
                                 android:layout_weight="1"
-                                android:text="@string/btn_next_track" />
+                                android:background="@drawable/bg_remote_3d_surface"
+                                android:elevation="4dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="6dp"
+                                android:stateListAnimator="@null"
+                                android:text="@string/btn_next_track"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null"
+                                app:strokeWidth="0dp" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnRemoteTorchOn"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
-                                android:layout_height="wrap_content"
+                                android:layout_height="48dp"
                                 android:layout_marginHorizontal="4dp"
                                 android:layout_weight="1"
-                                android:text="@string/btn_torch_on" />
+                                android:background="@drawable/bg_remote_3d_surface"
+                                android:elevation="4dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="6dp"
+                                android:stateListAnimator="@null"
+                                android:text="@string/btn_torch_on"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null"
+                                app:strokeWidth="0dp" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnRemoteTorchOff"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
-                                android:layout_height="wrap_content"
+                                android:layout_height="48dp"
                                 android:layout_marginStart="4dp"
                                 android:layout_weight="1"
-                                android:text="@string/btn_torch_off" />
+                                android:background="@drawable/bg_remote_3d_surface"
+                                android:elevation="4dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="6dp"
+                                android:stateListAnimator="@null"
+                                android:text="@string/btn_torch_off"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null"
+                                app:strokeWidth="0dp" />
                         </LinearLayout>
 
                         <!-- Remote Volume Slider -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
+                            android:layout_marginTop="8dp"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
@@ -1791,15 +1852,26 @@
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
                             android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:orientation="horizontal"
+                            android:paddingVertical="4dp">
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnRemoteVolDown"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
-                                android:layout_width="60dp"
-                                android:layout_height="wrap_content"
-                                android:text="@string/btn_vol_down" />
+                                android:layout_width="64dp"
+                                android:layout_height="46dp"
+                                android:background="@drawable/bg_remote_3d_surface"
+                                android:elevation="4dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:stateListAnimator="@null"
+                                android:text="@string/btn_vol_down"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null"
+                                app:strokeWidth="0dp" />
 
                             <com.google.android.material.slider.Slider
                                 android:id="@+id/sliderRemoteVolume"
@@ -1814,10 +1886,18 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnRemoteVolUp"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
-                                android:layout_width="60dp"
-                                android:layout_height="wrap_content"
-                                android:text="@string/btn_vol_up" />
+                                android:layout_width="64dp"
+                                android:layout_height="46dp"
+                                android:background="@drawable/bg_remote_3d_surface"
+                                android:elevation="4dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:stateListAnimator="@null"
+                                android:text="@string/btn_vol_up"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null"
+                                app:strokeWidth="0dp" />
                         </LinearLayout>
 
                         <com.google.android.material.button.MaterialButtonToggleGroup

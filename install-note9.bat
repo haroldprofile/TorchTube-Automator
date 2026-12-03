@@ -1,9 +1,9 @@
 @echo off
 setlocal
-title TorchTube Automator v2.4.1 - Galaxy Note 9 Installer
+title TorchTube Automator v2.4.2 - Galaxy Note 9 Installer
 
 echo ========================================================
-echo   TorchTube Automator v2.4.1 - Galaxy Note 9 Installer
+echo   TorchTube Automator v2.4.2 - Galaxy Note 9 Installer
 echo ========================================================
 echo.
 
@@ -29,9 +29,9 @@ exit /b 1
 :found_adb
 echo [OK] Using ADB: "%ADB_EXE%"
 
-:: Locate APK (prefer versioned v2.4.1 APK)
+:: Locate APK (prefer versioned v2.4.2 APK)
 set "SCRIPT_DIR=%~dp0"
-set "APK_PATH=%SCRIPT_DIR%dist\TorchTubeAutomator-v2.4.1.apk"
+set "APK_PATH=%SCRIPT_DIR%dist\TorchTubeAutomator-v2.4.2.apk"
 if not exist "%APK_PATH%" (
     set "APK_PATH=%SCRIPT_DIR%dist\TorchTubeAutomator.apk"
 )

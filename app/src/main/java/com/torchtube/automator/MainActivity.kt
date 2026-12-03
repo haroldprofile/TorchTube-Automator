@@ -1,6 +1,9 @@
 package com.torchtube.automator
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.TimePickerDialog
@@ -22,7 +25,12 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
@@ -35,6 +43,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
@@ -987,6 +996,16 @@ class MainActivity : AppCompatActivity() {
         binding.btnRemoteTorchOff.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_TORCH_OFF) }
         binding.btnRemoteVolDown.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_VOL_DOWN) }
         binding.btnRemoteVolUp.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_VOL_UP) }
+        attach3dPressEffect(
+            binding.btnRemoteStart,
+            binding.btnRemoteStop,
+            binding.btnRemotePrev,
+            binding.btnRemoteNext,
+            binding.btnRemoteTorchOn,
+            binding.btnRemoteTorchOff,
+            binding.btnRemoteVolDown,
+            binding.btnRemoteVolUp
+        )
 
         binding.sliderRemoteVolume.addOnChangeListener { _, value, _ ->
             binding.tvRemoteVolPercent.text = "${value.toInt()}%"
@@ -1497,31 +1516,158 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attach3dPressEffect(vararg views: View) {
+        val pressShiftPx = 3f * resources.displayMetrics.density
+        views.forEach { button ->
+            button.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        v.animate()
+                            .translationY(pressShiftPx)
+                            .scaleX(0.97f)
+                            .scaleY(0.97f)
+                            .setDuration(65)
+                            .setInterpolator(AccelerateDecelerateInterpolator())
+                            .start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.animate()
+                            .translationY(0f)
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(140)
+                            .setInterpolator(OvershootInterpolator(1.6f))
+                            .start()
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    private fun startPulseRingAnimators(view: View, delayMs: Long): List<ObjectAnimator> {
+        val sx = ObjectAnimator.ofFloat(view, View.SCALE_X, 0.78f, 1.55f).apply {
+            duration = 1400
+            repeatCount = ValueAnimator.INFINITE
+            startDelay = delayMs
+        }
+        val sy = ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.78f, 1.55f).apply {
+            duration = 1400
+            repeatCount = ValueAnimator.INFINITE
+            startDelay = delayMs
+        }
+        val alpha = ObjectAnimator.ofFloat(view, View.ALPHA, 0.75f, 0f).apply {
+            duration = 1400
+            repeatCount = ValueAnimator.INFINITE
+            startDelay = delayMs
+        }
+        sx.start()
+        sy.start()
+        alpha.start()
+        return listOf(sx, sy, alpha)
+    }
+
     private fun downloadAndInstallUpdate(apkUrl: String, versionName: String) {
         binding.btnCheckUpdates.isEnabled = false
         binding.tvUpdateStatus.visibility = View.VISIBLE
         binding.tvUpdateStatus.text = "Downloading update v$versionName..."
 
+        val dialogView = layoutInflater.inflate(R.layout.dialog_updating, null)
+        val pulse1 = dialogView.findViewById<View>(R.id.viewUpdatePulse1)
+        val pulse2 = dialogView.findViewById<View>(R.id.viewUpdatePulse2)
+        val orbit = dialogView.findViewById<View>(R.id.viewUpdateOrbit)
+        val logoCard = dialogView.findViewById<View>(R.id.cardUpdateLogo)
+        val tvTitle = dialogView.findViewById<TextView>(R.id.tvUpdateDialogTitle)
+        val tvVersion = dialogView.findViewById<TextView>(R.id.tvUpdateDialogVersion)
+        val progressBar = dialogView.findViewById<LinearProgressIndicator>(R.id.progressUpdateDialog)
+        val tvPercent = dialogView.findViewById<TextView>(R.id.tvUpdateDialogPercent)
+
+        tvVersion.text = "v$versionName"
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .setCancelable(false)
+            .create()
+
+        val orbitAnim = ObjectAnimator.ofFloat(orbit, View.ROTATION, 0f, 360f).apply {
+            duration = 1500
+            interpolator = LinearInterpolator()
+            repeatCount = ValueAnimator.INFINITE
+        }
+        val floatPx = 5f * resources.displayMetrics.density
+        val floatAnim = ObjectAnimator.ofFloat(logoCard, View.TRANSLATION_Y, floatPx, -floatPx).apply {
+            duration = 1200
+            interpolator = AccelerateDecelerateInterpolator()
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+        }
+
+        val activeAnimators = mutableListOf<Animator>(orbitAnim, floatAnim)
+        dialog.setOnDismissListener {
+            activeAnimators.forEach { it.cancel() }
+            activeAnimators.clear()
+        }
+        dialog.show()
+
+        orbitAnim.start()
+        floatAnim.start()
+        activeAnimators.addAll(startPulseRingAnimators(pulse1, 0L))
+        activeAnimators.addAll(startPulseRingAnimators(pulse2, 700L))
+
         Thread({
             try {
                 val apkFile = AppUpdater.downloadApk(this, apkUrl, versionName) { pct ->
                     runOnUiThread {
-                        binding.tvUpdateStatus.text = if (pct >= 0) {
-                            "Downloading update: $pct%"
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (pct >= 0) {
+                            if (progressBar.isIndeterminate) progressBar.isIndeterminate = false
+                            progressBar.setProgressCompat(pct, true)
+                            tvPercent.text = "$pct%"
+                            binding.tvUpdateStatus.text = "Downloading update: $pct%"
                         } else {
-                            "Downloading update..."
+                            tvPercent.text = "Downloading..."
+                            binding.tvUpdateStatus.text = "Downloading update..."
                         }
                     }
                 }
                 runOnUiThread {
                     binding.btnCheckUpdates.isEnabled = true
                     binding.tvUpdateStatus.text = "Ready to install v$versionName"
-                    AppUpdater.installApk(this, apkFile)
+                    if (isFinishing || isDestroyed) {
+                        AppUpdater.installApk(this, apkFile)
+                        return@runOnUiThread
+                    }
+                    activeAnimators.forEach { it.cancel() }
+                    progressBar.isIndeterminate = false
+                    progressBar.setProgressCompat(100, true)
+                    tvTitle.text = "Update Ready!"
+                    tvPercent.text = "Launching installer..."
+                    logoCard.animate()
+                        .translationY(0f)
+                        .scaleX(1.14f)
+                        .scaleY(1.14f)
+                        .setDuration(220)
+                        .setInterpolator(OvershootInterpolator(2.2f))
+                        .withEndAction {
+                            logoCard.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                        }
+                        .start()
+                    dialogView.postDelayed({
+                        if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                            dialog.dismiss()
+                        }
+                        AppUpdater.installApk(this, apkFile)
+                    }, 550L)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     binding.btnCheckUpdates.isEnabled = true
                     binding.tvUpdateStatus.text = "Download failed: ${e.message ?: "error"}"
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                        dialog.dismiss()
+                    }
                 }
             }
         }, "TorchTube-UpdateDownload").start()

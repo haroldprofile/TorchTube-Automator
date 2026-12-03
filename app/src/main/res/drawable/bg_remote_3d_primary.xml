@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <layer-list>
+            <!-- Bottom 3D ledge -->
+            <item android:top="3dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <solid android:color="#9A4505" />
+                </shape>
+            </item>
+            <!-- Depressed top face -->
+            <item android:top="4dp" android:bottom="1dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <gradient
+                        android:angle="270"
+                        android:endColor="#EA8C0C"
+                        android:startColor="#FFA726" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#FFCC75" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <!-- Bottom 3D ledge -->
+            <item android:top="3dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <solid android:color="#B45309" />
+                </shape>
+            </item>
+            <!-- Raised top face -->
+            <item android:bottom="5dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <gradient
+                        android:angle="270"
+                        android:endColor="#FF9F1C"
+                        android:startColor="#FFB84D" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#FFD58A" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>

@@ -2,6 +2,11 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.4.2] - 2026-12-03
+### Added
+- **Animated Update Modal (`dialog_updating.xml`):** Downloading an app update now presents a live animated modal featuring a rotating gradient orbit halo, radiating telemetry pulse rings, floating TorchTube badge, live percentage progress bar, and a celebratory spring bounce before launching the Android installer.
+- **3D Tactile Remote Control Buttons:** Upgraded the Remote Control Pad buttons (`START`, `STOP`, `Prev`, `Next`, `Torch ON`, `Torch OFF`, `Vol -`, `Vol +`) with layered 3D extruded bevels (`bg_remote_3d_primary`, `bg_remote_3d_danger`, `bg_remote_3d_surface`), spring-overshoot press depression, and crisp virtual-key haptic feedback.
+
 ## [2.4.1] - 2026-12-03
 ### Changed
 - **Minimalist Dark-Mode App Icon:** Replaced launcher icon (`ic_launcher_foreground`) and in-app brand emblem (`ic_brand_logo`) with the new amber play-flame + electric-cyan wireless wave emblem on a seamless dark-navy (`#141B29`) adaptive icon background (`ic_launcher_bg`).
