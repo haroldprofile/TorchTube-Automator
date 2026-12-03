@@ -55,4 +55,27 @@ class RemoteProtocolTest {
         assertNull(RemoteProtocol.parsePairingQr("https://example.com"))
         assertNull(RemoteProtocol.parsePairingQr("torchtube://pair?ip=192.168.1.42"))
     }
+
+    @Test
+    fun parseStatusReplyExtractsLiveHostMetrics() {
+        val status = RemoteProtocol.parseStatusReply(
+            "OK:STATUS:torch=ON|vol=80|mode=BOTH|playing=Morning Track.mp3"
+        )
+        assertEquals("ON", status["torch"])
+        assertEquals("80", status["vol"])
+        assertEquals("BOTH", status["mode"])
+        assertEquals("Morning Track.mp3", status["playing"])
+        assertTrue(RemoteProtocol.parseStatusReply("ERR:BAD_PIN").isEmpty())
+    }
+
+    @Test
+    fun setVolumeAndTrackCommandsEncodeAndDecodeCleanly() {
+        val volReq = RemoteRequest(pin = "1234", cmd = RemoteProtocol.CMD_SET_VOL, params = mapOf("percent" to "65"))
+        val decodedVol = RemoteProtocol.decode(RemoteProtocol.encode(volReq))
+        assertEquals(RemoteProtocol.CMD_SET_VOL, decodedVol?.cmd)
+        assertEquals("65", decodedVol?.params?.get("percent"))
+
+        val nextReq = RemoteProtocol.decode(RemoteProtocol.encode(RemoteRequest("1234", RemoteProtocol.CMD_NEXT_TRACK)))
+        assertEquals(RemoteProtocol.CMD_NEXT_TRACK, nextReq?.cmd)
+    }
 }

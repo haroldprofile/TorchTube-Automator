@@ -1,10 +1,18 @@
 package com.torchtube.automator
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.TimePickerDialog
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,7 +33,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.slider.Slider
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.journeyapps.barcodescanner.ScanContract
@@ -47,14 +57,20 @@ class MainActivity : AppCompatActivity() {
     private var suppressBtSpinner = false
     private var suppressTorchSwitch = false
     private var suppressVolumeSlider = false
+    private var suppressRemoteVolSlider = false
     private var suppressRemoteHostSwitch = false
+    private var suppressThemeEvents = false
 
     private var pendingAfterPermissions: (() -> Unit)? = null
+    private var pendingAfterBtEnable: (() -> Unit)? = null
     private var musicAppOptions: List<Pair<String, String>> = emptyList()
     private var btDevices: List<Pair<String, String>> = emptyList()
+    private val discoveredBtDevices = LinkedHashMap<String, BluetoothDevice>()
 
     private var remoteSchedHour = 7
     private var remoteSchedMinute = 0
+    private var remoteSchedStopHour = 7
+    private var remoteSchedStopMinute = 30
 
     @Volatile
     private var cancelCaching = false
@@ -125,14 +141,86 @@ class MainActivity : AppCompatActivity() {
         sendRemoteCommand(RemoteProtocol.CMD_PING)
     }
 
+    private val btEnableLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val adapter = getBluetoothAdapter()
+        if (adapter?.isEnabled == true) {
+            pendingAfterBtEnable?.invoke()
+        } else {
+            binding.tvRemoteStatus.text = "Bluetooth was not turned on."
+        }
+        pendingAfterBtEnable = null
+    }
+
+    private val btDiscoveryReceiver = object : BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                BluetoothDevice.ACTION_FOUND -> {
+                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    if (device != null && !device.address.isNullOrBlank()) {
+                        discoveredBtDevices[device.address] = device
+                        renderDiscoveredBtDevices()
+                    }
+                }
+                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                    binding.tvRemoteStatus.text = if (discoveredBtDevices.isEmpty()) {
+                        "Bluetooth scan finished. No nearby devices found."
+                    } else {
+                        "Found ${discoveredBtDevices.size} nearby Bluetooth device(s). Tap to pair."
+                    }
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+                    if (state == BluetoothDevice.BOND_BONDED && device != null) {
+                        prefs.remoteBtAddress = device.address
+                        loadPairedBluetoothDevices()
+                        renderDiscoveredBtDevices()
+                        binding.tvRemoteStatus.text =
+                            "Paired with ${device.name ?: device.address}."
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = Prefs(this)
+        when (prefs.themeMode) {
+            AppThemeMode.DARK -> setTheme(R.style.Theme_TorchTube)
+            AppThemeMode.LIGHT -> setTheme(R.style.Theme_TorchTube_Light)
+            AppThemeMode.PINK -> setTheme(R.style.Theme_TorchTube_Pink)
+        }
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        prefs = Prefs(this)
+
+        val btFilter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(btDiscoveryReceiver, btFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(btDiscoveryReceiver, btFilter)
+        }
 
         bindBottomNavigation()
         bindInitialState()
+        bindThemeSwitcher()
         bindOnboardingActions()
         bindYoutubeSection()
         bindPlaylistSection()
@@ -143,6 +231,21 @@ class MainActivity : AppCompatActivity() {
         bindUpdaterSection()
     }
 
+    @SuppressLint("MissingPermission")
+    override fun onDestroy() {
+        try {
+            if (RemoteServer.hasBluetoothConnectPermission(this)) {
+                getBluetoothAdapter()?.cancelDiscovery()
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            unregisterReceiver(btDiscoveryReceiver)
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshOnboardingCard()
@@ -151,6 +254,25 @@ class MainActivity : AppCompatActivity() {
         refreshScheduleSummary()
         syncManualControlsState()
         syncHeroAndNowPlaying()
+    }
+
+    private fun bindThemeSwitcher() {
+        binding.toggleThemeMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked || suppressThemeEvents) return@addOnButtonCheckedListener
+            val targetMode = when (checkedId) {
+                R.id.btnThemeLight -> AppThemeMode.LIGHT
+                R.id.btnThemePink -> AppThemeMode.PINK
+                else -> AppThemeMode.DARK
+            }
+            if (targetMode != prefs.themeMode) {
+                prefs.themeMode = targetMode
+                recreate()
+            }
+        }
+    }
+
+    private fun resolveThemeColor(attrResId: Int, fallback: Int): Int {
+        return MaterialColors.getColor(this, attrResId, fallback)
     }
 
     private fun bindBottomNavigation() {
@@ -170,6 +292,15 @@ class MainActivity : AppCompatActivity() {
         val versionName = currentAppVersion()
         binding.tvAppVersion.text = "v$versionName"
         binding.tvAboutVersion.text = "Version $versionName"
+
+        suppressThemeEvents = true
+        val themeBtnId = when (prefs.themeMode) {
+            AppThemeMode.DARK -> R.id.btnThemeDark
+            AppThemeMode.LIGHT -> R.id.btnThemeLight
+            AppThemeMode.PINK -> R.id.btnThemePink
+        }
+        binding.toggleThemeMode.check(themeBtnId)
+        suppressThemeEvents = false
 
         binding.etYoutubeUrl.setText(prefs.youtubeUrl)
         updateUrlError(prefs.youtubeUrl)
@@ -231,6 +362,8 @@ class MainActivity : AppCompatActivity() {
         )
         updateRemoteTransportVisibility(prefs.remoteUseBluetooth)
         binding.tvRemoteStartTime.text = formatTime(remoteSchedHour, remoteSchedMinute)
+        binding.tvRemoteStopTime.text = formatTime(remoteSchedStopHour, remoteSchedStopMinute)
+        binding.tvRemoteVolPercent.text = "${binding.sliderRemoteVolume.value.toInt()}%"
 
         syncListenerSwitch()
         syncRemoteHostState()
@@ -480,11 +613,15 @@ class MainActivity : AppCompatActivity() {
         binding.tvPlaylistEmpty.visibility = if (tracks.isEmpty()) View.VISIBLE else View.GONE
         binding.btnClearPlaylist.isEnabled = tracks.isNotEmpty()
 
+        val cardBg = resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant, Color.DKGRAY)
+        val textColor = resolveThemeColor(com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
+        val removeColor = resolveThemeColor(com.google.android.material.R.attr.colorSecondary, Color.RED)
+
         tracks.forEachIndexed { index, track ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.tt_surface_elevated))
+                setBackgroundColor(cardBg)
                 setPadding(24, 12, 12, 12)
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -497,7 +634,7 @@ class MainActivity : AppCompatActivity() {
 
             val label = TextView(this).apply {
                 text = "${index + 1}. ${track.name}"
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.tt_text_primary))
+                setTextColor(textColor)
                 textSize = 13f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -512,7 +649,7 @@ class MainActivity : AppCompatActivity() {
                 text = "✕"
                 minWidth = 0
                 minimumWidth = 0
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.tt_secondary))
+                setTextColor(removeColor)
                 setOnClickListener {
                     val updated = prefs.localPlaylist.toMutableList()
                     if (index in updated.indices) {
@@ -762,8 +899,7 @@ class MainActivity : AppCompatActivity() {
         binding.switchRemoteHost.setOnCheckedChangeListener { _, isChecked ->
             if (suppressRemoteHostSwitch) return@setOnCheckedChangeListener
             if (isChecked) {
-                val perms = requiredBluetoothPermissions()
-                ensurePermissions(perms) {
+                ensurePermissions(requiredBluetoothPermissions()) {
                     prefs.remoteHostEnabled = true
                     ListenerService.startOrReload(this)
                     syncRemoteHostState()
@@ -777,13 +913,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnMakeDiscoverable.setOnClickListener {
+            ensureBluetoothReady {
+                val discoverableIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
+                    putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+                }
+                startActivity(discoverableIntent)
+            }
+        }
+
         binding.toggleRemoteTransport.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             val useBt = checkedId == R.id.btnRemoteBluetooth
             prefs.remoteUseBluetooth = useBt
             updateRemoteTransportVisibility(useBt)
             if (useBt) {
-                ensurePermissions(requiredBluetoothPermissions()) {
+                ensureBluetoothReady {
                     loadPairedBluetoothDevices()
                 }
             }
@@ -820,19 +965,42 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnScanPairBt.setOnClickListener {
+            ensureBluetoothReady {
+                startBluetoothScan()
+            }
+        }
+
         binding.btnRefreshBt.setOnClickListener {
-            ensurePermissions(requiredBluetoothPermissions()) {
+            ensureBluetoothReady {
                 loadPairedBluetoothDevices()
             }
         }
 
         binding.btnPingHost.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_PING) }
+        binding.btnRefreshRemoteStatus.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_STATUS) }
         binding.btnRemoteStart.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_START) }
         binding.btnRemoteStop.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_STOP) }
+        binding.btnRemotePrev.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_PREV_TRACK) }
+        binding.btnRemoteNext.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_NEXT_TRACK) }
         binding.btnRemoteTorchOn.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_TORCH_ON) }
         binding.btnRemoteTorchOff.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_TORCH_OFF) }
         binding.btnRemoteVolDown.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_VOL_DOWN) }
         binding.btnRemoteVolUp.setOnClickListener { sendRemoteCommand(RemoteProtocol.CMD_VOL_UP) }
+
+        binding.sliderRemoteVolume.addOnChangeListener { _, value, _ ->
+            binding.tvRemoteVolPercent.text = "${value.toInt()}%"
+        }
+        binding.sliderRemoteVolume.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(slider: Slider) {}
+            override fun onStopTrackingTouch(slider: Slider) {
+                if (suppressRemoteVolSlider) return
+                sendRemoteCommand(
+                    RemoteProtocol.CMD_SET_VOL,
+                    mapOf("percent" to slider.value.toInt().toString())
+                )
+            }
+        })
 
         binding.toggleRemoteMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
@@ -858,15 +1026,126 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
+        binding.rowRemoteStopTime.setOnClickListener {
+            TimePickerDialog(
+                this,
+                { _, hour, minute ->
+                    remoteSchedStopHour = hour
+                    remoteSchedStopMinute = minute
+                    binding.tvRemoteStopTime.text = formatTime(hour, minute)
+                },
+                remoteSchedStopHour,
+                remoteSchedStopMinute,
+                true
+            ).show()
+        }
+
         binding.btnSyncRemoteSchedule.setOnClickListener {
             sendRemoteCommand(
                 RemoteProtocol.CMD_SET_SCHEDULE,
                 mapOf(
                     "startEnabled" to binding.switchRemoteStartEnabled.isChecked.toString(),
                     "startHour" to remoteSchedHour.toString(),
-                    "startMinute" to remoteSchedMinute.toString()
+                    "startMinute" to remoteSchedMinute.toString(),
+                    "stopEnabled" to binding.switchRemoteStopEnabled.isChecked.toString(),
+                    "stopHour" to remoteSchedStopHour.toString(),
+                    "stopMinute" to remoteSchedStopMinute.toString()
                 )
             )
+        }
+    }
+
+    private fun getBluetoothAdapter(): BluetoothAdapter? {
+        val manager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        return manager?.adapter
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun ensureBluetoothReady(onReady: () -> Unit) {
+        ensurePermissions(requiredBluetoothPermissions()) {
+            val adapter = getBluetoothAdapter()
+            if (adapter == null) {
+                binding.tvRemoteStatus.text = "Bluetooth hardware unavailable on this device."
+                return@ensurePermissions
+            }
+            if (!adapter.isEnabled) {
+                pendingAfterBtEnable = onReady
+                btEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } else {
+                onReady()
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startBluetoothScan() {
+        val adapter = getBluetoothAdapter() ?: return
+        discoveredBtDevices.clear()
+        renderDiscoveredBtDevices()
+        if (adapter.isDiscovering) {
+            adapter.cancelDiscovery()
+        }
+        val started = adapter.startDiscovery()
+        binding.tvRemoteStatus.text = if (started) {
+            "Scanning nearby Bluetooth devices (make the other phone Discoverable)..."
+        } else {
+            "Could not start Bluetooth scan. Check Location/Bluetooth permissions."
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun renderDiscoveredBtDevices() {
+        binding.btDiscoveredContainer.removeAllViews()
+        if (discoveredBtDevices.isEmpty()) return
+
+        val cardBg = resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant, Color.DKGRAY)
+        val textColor = resolveThemeColor(com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
+
+        discoveredBtDevices.values.forEach { device ->
+            val name = device.name ?: "Unnamed Device"
+            val isBonded = device.bondState == BluetoothDevice.BOND_BONDED
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(cardBg)
+                setPadding(24, 10, 12, 10)
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 8 }
+                layoutParams = lp
+            }
+
+            val label = TextView(this).apply {
+                text = "$name (${device.address})"
+                setTextColor(textColor)
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val actionBtn = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.borderlessButtonStyle
+            ).apply {
+                text = if (isBonded) "Select" else "Pair"
+                setOnClickListener {
+                    if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                        prefs.remoteBtAddress = device.address
+                        loadPairedBluetoothDevices()
+                        binding.tvRemoteStatus.text = "Selected $name."
+                    } else {
+                        binding.tvRemoteStatus.text = "Pairing with $name..."
+                        device.createBond()
+                    }
+                }
+            }
+
+            row.addView(label)
+            row.addView(actionBtn)
+            binding.btDiscoveredContainer.addView(row)
         }
     }
 
@@ -917,6 +1196,22 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 binding.tvRemoteStatus.text = "Host reply: $response"
+                val statusMap = RemoteProtocol.parseStatusReply(response)
+                if (statusMap.isNotEmpty()) {
+                    val torch = statusMap["torch"] ?: "?"
+                    val vol = statusMap["vol"] ?: "?"
+                    val mode = statusMap["mode"] ?: "?"
+                    val playing = statusMap["playing"] ?: "Idle"
+                    binding.tvRemoteLiveStatus.text =
+                        "Torch: $torch • Vol: $vol% • Mode: $mode • $playing"
+                    vol.toIntOrNull()?.let { v ->
+                        val snapped = ((v.coerceIn(0, 100) + 2) / 5) * 5
+                        suppressRemoteVolSlider = true
+                        binding.sliderRemoteVolume.value = snapped.coerceIn(0, 100).toFloat()
+                        binding.tvRemoteVolPercent.text = "$v%"
+                        suppressRemoteVolSlider = false
+                    }
+                }
             }
         }.start()
     }
@@ -1082,7 +1377,7 @@ class MainActivity : AppCompatActivity() {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         } else {
-            emptyList()
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }
     }
 

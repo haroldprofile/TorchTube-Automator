@@ -7,6 +7,11 @@
     <string name="tab_media">Media &amp; Sched</string>
     <string name="tab_remote">Remote</string>
 
+    <string name="theme_label">Display Theme</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_pink">Pink</string>
+
     <string name="onboarding_title">Setup Required for Samsung Android 10</string>
     <string name="onboarding_subtitle">Grant these system exemptions so routines can wake your screen and run reliably in the background.</string>
     <string name="overlay_title">Display over other apps</string>
@@ -84,14 +89,20 @@
     <string name="btn_scan_qr">Scan QR</string>
     <string name="host_qr_hint">Scan this QR code from another TorchTube phone to pair instantly</string>
     <string name="remote_target_ip_hint">Host IP Address (e.g. 192.168.1.42)</string>
-    <string name="btn_refresh_bt">Refresh Paired BT</string>
+    <string name="btn_refresh_bt">Refresh Paired</string>
+    <string name="btn_scan_pair_bt">Scan &amp; Pair BT</string>
+    <string name="btn_make_discoverable">Make BT Discoverable</string>
     <string name="btn_ping_host">Test Connection</string>
-    <string name="remote_actions_label">Remote Control Pad</string>
+    <string name="btn_refresh_status">Refresh</string>
+    <string name="remote_actions_label">Smart Remote Pad</string>
+    <string name="remote_volume_label">Remote Volume</string>
     <string name="btn_torch_on">Torch ON</string>
     <string name="btn_torch_off">Torch OFF</string>
     <string name="btn_vol_down">Vol -</string>
     <string name="btn_vol_up">Vol +</string>
-    <string name="remote_sched_label">Remote Start Schedule Sync</string>
+    <string name="remote_sched_label">Remote Start &amp; Stop Schedule Sync</string>
+    <string name="remote_start_time_label">Start Time</string>
+    <string name="remote_stop_time_label">Stop Time</string>
     <string name="btn_sync_schedule">Push Schedule to Host</string>
 
     <string name="section_about_title">About</string>

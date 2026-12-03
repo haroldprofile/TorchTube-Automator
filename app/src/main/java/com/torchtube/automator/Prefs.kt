@@ -18,6 +18,12 @@ enum class RoutineActionMode(val includesTorch: Boolean, val includesMedia: Bool
     FLASHLIGHT_ONLY(includesTorch = true, includesMedia = false)
 }
 
+enum class AppThemeMode {
+    DARK,
+    LIGHT,
+    PINK
+}
+
 data class AudioTrack(val uri: String, val name: String)
 
 object PlaylistSerializer {
@@ -277,6 +283,13 @@ class Prefs(context: Context) {
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, value).apply()
 
+    var themeMode: AppThemeMode
+        get() {
+            val raw = prefs.getString(KEY_THEME_MODE, AppThemeMode.DARK.name)
+            return AppThemeMode.entries.firstOrNull { it.name == raw } ?: AppThemeMode.DARK
+        }
+        set(value) = prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
+
     companion object {
         const val DEFAULT_URL = "https://www.youtube.com/watch?v=jfKfPfyJRdk"
         const val DEFAULT_VOICE_PHRASE = "lights and video"
@@ -312,5 +325,6 @@ class Prefs(context: Context) {
         private const val KEY_REMOTE_BT_ADDRESS = "remote_bt_address"
         private const val KEY_YOUTUBE_AUDIO_ONLY = "youtube_audio_only"
         private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
+        private const val KEY_THEME_MODE = "theme_mode"
     }
 }

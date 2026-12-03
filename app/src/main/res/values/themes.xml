@@ -7,6 +7,7 @@
         <item name="colorOnPrimaryContainer">@color/tt_on_primary_container</item>
         <item name="colorSecondary">@color/tt_secondary</item>
         <item name="colorOnSecondary">@color/tt_on_secondary</item>
+        <item name="colorTertiary">@color/tt_accent_cyan</item>
         <item name="android:colorBackground">@color/tt_background</item>
         <item name="colorSurface">@color/tt_surface</item>
         <item name="colorSurfaceVariant">@color/tt_surface_elevated</item>
@@ -14,8 +15,48 @@
         <item name="colorOnSurface">@color/tt_text_primary</item>
         <item name="colorOnSurfaceVariant">@color/tt_text_secondary</item>
         <item name="colorOutline">@color/tt_outline</item>
-        <item name="android:statusBarColor">#121A2B</item>
+        <item name="android:statusBarColor">@color/tt_surface</item>
         <item name="android:navigationBarColor">@color/tt_surface</item>
+    </style>
+
+    <style name="Theme.TorchTube.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/tt_light_primary</item>
+        <item name="colorOnPrimary">@color/tt_light_on_primary</item>
+        <item name="colorPrimaryContainer">@color/tt_light_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/tt_light_on_primary_container</item>
+        <item name="colorSecondary">@color/tt_light_secondary</item>
+        <item name="colorOnSecondary">@color/tt_on_secondary</item>
+        <item name="colorTertiary">@color/tt_light_tertiary</item>
+        <item name="android:colorBackground">@color/tt_light_background</item>
+        <item name="colorSurface">@color/tt_light_surface</item>
+        <item name="colorSurfaceVariant">@color/tt_light_surface_elevated</item>
+        <item name="colorOnBackground">@color/tt_light_text_primary</item>
+        <item name="colorOnSurface">@color/tt_light_text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/tt_light_text_secondary</item>
+        <item name="colorOutline">@color/tt_light_outline</item>
+        <item name="android:statusBarColor">@color/tt_light_surface</item>
+        <item name="android:navigationBarColor">@color/tt_light_surface</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="Theme.TorchTube.Pink" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/tt_pink_primary</item>
+        <item name="colorOnPrimary">@color/tt_pink_on_primary</item>
+        <item name="colorPrimaryContainer">@color/tt_pink_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/tt_pink_on_primary_container</item>
+        <item name="colorSecondary">@color/tt_pink_secondary</item>
+        <item name="colorOnSecondary">@color/tt_on_secondary</item>
+        <item name="colorTertiary">@color/tt_pink_tertiary</item>
+        <item name="android:colorBackground">@color/tt_pink_background</item>
+        <item name="colorSurface">@color/tt_pink_surface</item>
+        <item name="colorSurfaceVariant">@color/tt_pink_surface_elevated</item>
+        <item name="colorOnBackground">@color/tt_pink_text_primary</item>
+        <item name="colorOnSurface">@color/tt_pink_text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/tt_pink_text_secondary</item>
+        <item name="colorOutline">@color/tt_pink_outline</item>
+        <item name="android:statusBarColor">@color/tt_pink_surface</item>
+        <item name="android:navigationBarColor">@color/tt_pink_surface</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="Theme.TorchTube.Translucent" parent="Theme.AppCompat.DayNight.NoActionBar">

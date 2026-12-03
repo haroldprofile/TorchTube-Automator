@@ -25,12 +25,16 @@ object RemoteProtocol {
     const val PAIRING_QR_PREFIX = "torchtube://pair?"
 
     const val CMD_PING = "PING"
+    const val CMD_STATUS = "STATUS"
     const val CMD_START = "START"
     const val CMD_STOP = "STOP"
     const val CMD_TORCH_ON = "TORCH_ON"
     const val CMD_TORCH_OFF = "TORCH_OFF"
     const val CMD_VOL_UP = "VOL_UP"
     const val CMD_VOL_DOWN = "VOL_DOWN"
+    const val CMD_SET_VOL = "SET_VOL"
+    const val CMD_PREV_TRACK = "PREV_TRACK"
+    const val CMD_NEXT_TRACK = "NEXT_TRACK"
     const val CMD_SET_MODE = "SET_MODE"
     const val CMD_SET_SCHEDULE = "SET_SCHEDULE"
 
@@ -112,5 +116,18 @@ object RemoteProtocol {
         if (ip.isEmpty() || pin.isEmpty()) return null
         val port = map["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: WIFI_HTTP_PORT
         return PairingQrPayload(ip = ip, port = port, pin = pin)
+    }
+
+    fun parseStatusReply(reply: String): Map<String, String> {
+        val prefix = "OK:STATUS:"
+        if (!reply.startsWith(prefix)) return emptyMap()
+        val payload = reply.removePrefix(prefix)
+        val map = LinkedHashMap<String, String>()
+        for (entry in payload.split("|")) {
+            val eq = entry.indexOf('=')
+            if (eq <= 0) continue
+            map[entry.substring(0, eq).trim()] = entry.substring(eq + 1).trim()
+        }
+        return map
     }
 }

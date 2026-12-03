@@ -1,10 +1,11 @@
-# TorchTube Automator (`v2.3.0`)
+# TorchTube Automator (`v2.4.0`)
 
 A native Android utility in **Kotlin** (Material 3 XML Views, `minSdk 26`, `targetSdk 33`, `compileSdk 34`, optimized for **Samsung Galaxy Note 9 / Android 10**) that synchronizes the rear camera flashlight (`CameraManager` torch mode) with YouTube, Spotify, or local background music playback.
 
 Developed by **Harold Trinidad**.
 
-## Features (`v2.3.0`)
+## Features (`v2.4.0`)
+- **Display Themes (Dark • Light • Soft Rose Pink):** 1-tap theme switcher in the Control tab.
 - **In-App Self-Updater (GitHub Releases):** Auto-checks for new releases (once every 12h) and includes a **Check for Updates** button in **About**, downloading & launching the Android APK installer directly via `FileProvider`.
 - **Synchronized Routine Execution (`RoutineExecutor` & `WakeAndLaunchActivity`):**
   - **Routine Action Modes:** Choose **Both**, **Media Only**, or **Flashlight** (`STOP` matches the active mode).
@@ -33,7 +34,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 ```
 
 - Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`
-- Unit tests (`34` tests across 9 suites): `app/src/test/java/com/torchtube/automator/`
+- Unit tests (`36` tests across 9 suites): `app/src/test/java/com/torchtube/automator/`
 
 ## Publishing Releases (CI/CD Best Practice)
 Pushing any `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs unit tests, builds the APK, and publishes a GitHub Release so installed apps automatically detect and download the update:

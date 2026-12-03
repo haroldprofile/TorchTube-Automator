@@ -192,6 +192,16 @@ class RemoteServer(private val context: Context) {
 
             return when (req.cmd) {
                 RemoteProtocol.CMD_PING -> "OK:PONG:${Build.MODEL}"
+                RemoteProtocol.CMD_STATUS -> {
+                    val torch = if (RoutineExecutor.isTorchOn) "ON" else "OFF"
+                    val vol = RoutineExecutor.getCurrentVolumePercent(appContext)
+                    val mode = prefs.routineActionMode.name
+                    val playing = RoutineExecutor.nowPlayingTitle
+                        .replace("|", " ")
+                        .replace("\n", " ")
+                        .ifBlank { "Idle" }
+                    "OK:STATUS:torch=$torch|vol=$vol|mode=$mode|playing=$playing"
+                }
                 RemoteProtocol.CMD_START -> {
                     RoutineExecutor.executeStartRoutine(appContext)
                     "OK:STARTED"
@@ -215,6 +225,20 @@ class RemoteServer(private val context: Context) {
                 RemoteProtocol.CMD_VOL_DOWN -> {
                     RoutineExecutor.adjustVolume(appContext, raise = false)
                     "OK:VOL:${RoutineExecutor.getCurrentVolumePercent(appContext)}%"
+                }
+                RemoteProtocol.CMD_SET_VOL -> {
+                    val pct = req.params["percent"]?.toIntOrNull()
+                        ?: return "ERR:INVALID_VOLUME"
+                    RoutineExecutor.setVolumePercent(appContext, pct, showUi = true)
+                    "OK:VOL:${RoutineExecutor.getCurrentVolumePercent(appContext)}%"
+                }
+                RemoteProtocol.CMD_PREV_TRACK -> {
+                    val ok = RoutineExecutor.previousTrack(appContext)
+                    if (ok) "OK:TRACK:${RoutineExecutor.nowPlayingTitle.ifBlank { "Previous" }}" else "ERR:NO_PLAYLIST"
+                }
+                RemoteProtocol.CMD_NEXT_TRACK -> {
+                    val ok = RoutineExecutor.nextTrack(appContext)
+                    if (ok) "OK:TRACK:${RoutineExecutor.nowPlayingTitle.ifBlank { "Next" }}" else "ERR:NO_PLAYLIST"
                 }
                 RemoteProtocol.CMD_SET_MODE -> {
                     val modeName = req.params["mode"]?.uppercase().orEmpty()

@@ -2,6 +2,16 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.4.0] - 2026-12-03
+### Fixed
+- **Cleartext LAN HTTP Fix:** Enabled `android:usesCleartextTraffic="true"` in `AndroidManifest.xml` so Same Wi-Fi remote requests to local IP addresses (e.g., `http://172.107.15.184:8765`) work without `ERR:CLEARTEXT HTTP traffic not permitted`.
+
+### Added
+- **Display Themes (`Dark` / `Light` / `Pink`):** Added a compact Theme Bar in the **Control** tab switching seamlessly between Dark Slate, Light Porcelain, and **Soft Rose Pink** Material 3 themes (`AppThemeMode` persisted across restarts).
+- **Bluetooth Auto-Enable & Scan-to-Pair:** Added automatic Bluetooth enable prompts (`ACTION_REQUEST_ENABLE`), **Make BT Discoverable** on the Host card, and live **Scan & Pair BT** (`startDiscovery()` + `createBond()` tap-to-pair) with Android 10 `ACCESS_FINE_LOCATION` support.
+- **Enhanced Smart Remote Pad:** Added Live Host Status banner (`STATUS` command + **Refresh**), **Prev / Next Track** (`PREV_TRACK` / `NEXT_TRACK`), direct **Remote Volume Slider** (`SET_VOL` 0–100%), and full **Start + Stop Schedule Sync**.
+- **Unit Tests:** Expanded `RemoteProtocolTest` for `STATUS` reply parsing, `SET_VOL`, and `NEXT_TRACK`.
+
 ## [2.3.0] - 2026-12-03
 ### Added
 - **In-App Self-Updater (`AppUpdater` + `FileProvider`):** Automatically checks GitHub Releases on launch (throttled to once every 12 hours) plus a manual **Check for Updates** button in the **About** card. Prompts with release notes, downloads the APK with live progress, and launches Android's native installer directly.
