@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TorchTube Automator</string>
+    <string name="app_subtitle">Flashlight + YouTube &amp; Local Playlists</string>
+
+    <string name="tab_control">Control</string>
+    <string name="tab_media">Media &amp; Sched</string>
+    <string name="tab_remote">Remote</string>
+
+    <string name="onboarding_title">Setup Required for Samsung Android 10</string>
+    <string name="onboarding_subtitle">Grant these system exemptions so routines can wake your screen and run reliably in the background.</string>
+    <string name="overlay_title">Display over other apps</string>
+    <string name="overlay_desc">Allows launching YouTube from background triggers on Android 10+</string>
+    <string name="battery_title">Unrestricted battery usage</string>
+    <string name="battery_desc">Prevents Samsung One UI from killing the background listener or remote host</string>
+    <string name="exact_alarm_title">Schedule exact alarms</string>
+    <string name="exact_alarm_desc">Ensures Start &amp; Stop triggers fire at the exact minute</string>
+    <string name="btn_enable">Enable</string>
+
+    <string name="section_youtube_title">YouTube / Spotify Target</string>
+    <string name="youtube_url_hint">YouTube or Spotify track / playlist URL</string>
+    <string name="youtube_url_error">Enter a valid YouTube or Spotify URL</string>
+    <string name="btn_test_link">Test Link</string>
+    <string name="btn_cache_offline">Cache Offline</string>
+    <string name="btn_cancel_cache">Cancel</string>
+    <string name="youtube_audio_only_label">Play YouTube as background audio (works while locked)</string>
+
+    <string name="section_local_music_title">Local Music Playlist</string>
+    <string name="playlist_empty">No tracks in playlist yet. Tap Add Tracks to build one.</string>
+    <string name="btn_add_tracks">Add Tracks</string>
+    <string name="btn_clear_playlist">Clear</string>
+    <string name="loop_playlist_label">Loop Playlist</string>
+    <string name="shuffle_playlist_label">Shuffle</string>
+    <string name="always_local_music_label">Always use local playlist (skip YouTube)</string>
+    <string name="music_app_label">Playback App</string>
+    <string name="music_app_builtin">Built-in Background Player (plays while locked)</string>
+    <string name="local_music_hint">Auto-plays your playlist when offline, YouTube is unavailable, or the phone is locked.</string>
+    <string name="now_playing_idle">Playlist ready</string>
+    <string name="btn_prev_track">Prev</string>
+    <string name="btn_next_track">Next</string>
+
+    <string name="section_schedule_title">Exact Schedule</string>
+    <string name="start_time_label">START Routine</string>
+    <string name="stop_time_label">STOP Routine</string>
+    <string name="repeat_days_label">Repeat Days (leave all off for one-time)</string>
+    <string name="mon">Mon</string>
+    <string name="tue">Tue</string>
+    <string name="wed">Wed</string>
+    <string name="thu">Thu</string>
+    <string name="fri">Fri</string>
+    <string name="sat">Sat</string>
+    <string name="sun">Sun</string>
+
+    <string name="section_listener_title">Acoustic &amp; Voice Listener</string>
+    <string name="listener_master_label">Background Listener Service</string>
+    <string name="mode_clap">3-Clap Mode</string>
+    <string name="mode_voice">Voice Mode</string>
+    <string name="clap_sensitivity_label">3-Clap Sensitivity</string>
+    <string name="clap_hint">3 sharp claps (200–900ms apart) toggles Start / Stop</string>
+    <string name="voice_phrase_hint">Start trigger phrase</string>
+    <string name="voice_stop_hint">Say \"%1$s\" to start, \"stop routine\" / \"turn off\" to stop, \"volume up\" / \"volume down\" for sound, or \"flashlight brighter\" / \"flashlight dimmer\" for torch strength (Android 13+).</string>
+
+    <string name="section_manual_title">Routine Mode &amp; Quick Actions</string>
+    <string name="section_quick_hardware">Volume &amp; Flashlight</string>
+    <string name="routine_mode_label">Routine Action Mode</string>
+    <string name="mode_both">Both</string>
+    <string name="mode_media_only">Media Only</string>
+    <string name="mode_flashlight_only">Flashlight</string>
+    <string name="custom_volume_label">Media Volume</string>
+    <string name="apply_volume_on_start">Apply this volume on START routine</string>
+    <string name="custom_flashlight_label">Manual Flashlight</string>
+    <string name="torch_brightness_label">Torch Brightness</string>
+    <string name="torch_brightness_unsupported">Torch Brightness: ON/OFF only on Android 10</string>
+    <string name="btn_manual_start">Run START</string>
+    <string name="btn_manual_stop">Run STOP</string>
+
+    <string name="remote_host_title">This Phone as Remote Host (Receiver)</string>
+    <string name="remote_host_desc">Allow another TorchTube phone on the same Wi-Fi or paired via Bluetooth to control this device.</string>
+    <string name="remote_pin_hint">4-digit pairing PIN</string>
+    <string name="remote_controller_title">Control Another Phone (Remote Mode)</string>
+    <string name="remote_wifi">Same Wi-Fi</string>
+    <string name="remote_bluetooth">Bluetooth</string>
+    <string name="btn_scan_wifi">Find Host</string>
+    <string name="btn_scan_qr">Scan QR</string>
+    <string name="host_qr_hint">Scan this QR code from another TorchTube phone to pair instantly</string>
+    <string name="remote_target_ip_hint">Host IP Address (e.g. 192.168.1.42)</string>
+    <string name="btn_refresh_bt">Refresh Paired BT</string>
+    <string name="btn_ping_host">Test Connection</string>
+    <string name="remote_actions_label">Remote Control Pad</string>
+    <string name="btn_torch_on">Torch ON</string>
+    <string name="btn_torch_off">Torch OFF</string>
+    <string name="btn_vol_down">Vol -</string>
+    <string name="btn_vol_up">Vol +</string>
+    <string name="remote_sched_label">Remote Start Schedule Sync</string>
+    <string name="btn_sync_schedule">Push Schedule to Host</string>
+
+    <string name="section_about_title">About</string>
+    <string name="about_developer">Developed by Harold Trinidad</string>
+    <string name="about_description">Automates synchronized flashlight and YouTube or local playlist playback via exact schedules, voice commands, 3-clap detection, and Wi-Fi/Bluetooth remote control.</string>
+
+    <string name="notif_channel_name">Background Listener &amp; Remote Host</string>
+    <string name="notif_channel_desc">Keeps 3-clap, voice detection, or remote control host active</string>
+    <string name="notif_action_start">Start</string>
+    <string name="notif_action_stop">Stop</string>
+    <string name="notif_action_quit">Turn Off</string>
+</resources>

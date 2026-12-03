@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.TorchTube" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/tt_primary</item>
+        <item name="colorOnPrimary">@color/tt_on_primary</item>
+        <item name="colorPrimaryContainer">@color/tt_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/tt_on_primary_container</item>
+        <item name="colorSecondary">@color/tt_secondary</item>
+        <item name="colorOnSecondary">@color/tt_on_secondary</item>
+        <item name="android:colorBackground">@color/tt_background</item>
+        <item name="colorSurface">@color/tt_surface</item>
+        <item name="colorSurfaceVariant">@color/tt_surface_elevated</item>
+        <item name="colorOnBackground">@color/tt_text_primary</item>
+        <item name="colorOnSurface">@color/tt_text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/tt_text_secondary</item>
+        <item name="colorOutline">@color/tt_outline</item>
+        <item name="android:statusBarColor">#121A2B</item>
+        <item name="android:navigationBarColor">@color/tt_surface</item>
+    </style>
+
+    <style name="Theme.TorchTube.Translucent" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>

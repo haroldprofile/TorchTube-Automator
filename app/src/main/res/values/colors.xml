@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tt_background">#0B101B</color>
+    <color name="tt_surface">#131A2A</color>
+    <color name="tt_surface_elevated">#1B2438</color>
+    <color name="tt_outline">#2A3652</color>
+
+    <color name="tt_primary">#FF9F1C</color>
+    <color name="tt_on_primary">#1A1000</color>
+    <color name="tt_primary_container">#3B2600</color>
+    <color name="tt_on_primary_container">#FFD89B</color>
+
+    <color name="tt_accent_cyan">#38BDF8</color>
+    <color name="tt_accent_cyan_container">#0D2C44</color>
+
+    <color name="tt_secondary">#F43F5E</color>
+    <color name="tt_on_secondary">#FFFFFF</color>
+
+    <color name="tt_text_primary">#F8FAFC</color>
+    <color name="tt_text_secondary">#94A3B8</color>
+
+    <color name="tt_warning_container">#2B1E05</color>
+    <color name="tt_warning_stroke">#FF9F1C</color>
+    <color name="tt_success">#4ADE80</color>
+    <color name="tt_error">#F87171</color>
+
+    <color name="ic_launcher_bg">#EEF1F6</color>
+</resources>

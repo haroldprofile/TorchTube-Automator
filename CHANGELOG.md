@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to **TorchTube Automator** are documented in this file.
+
+## [2.2.0] - 2026-12-03
+### Added
+- **YouTube Audio-Only Mode (Meld-style):** Added a toggle (`Play YouTube as background audio`) powered by `NewPipeExtractor` + built-in `MediaPlayer` (`PARTIAL_WAKE_LOCK`) to play YouTube video and playlist audio streams directly in the background even while the phone is locked.
+- **Offline YouTube Caching (Unified with Local Playlist):** Added **Cache Offline** + live progress/cancel controls for single YouTube videos and playlists (up to 20 tracks per playlist). Downloaded audio is saved privately in `filesDir/offline_audio/` and automatically added to the **Local Music Playlist** for Loop, Shuffle, Prev/Next, and offline locked playback; deleting tracks cleans up cached files automatically.
+- **Unit Tests:** Added `YouTubeAudioExtractorTest` covering stream format selection, filename sanitization, playlist deduplication/capping, and playlist URL detection.
+
+## [2.1.0] - 2026-12-03
+### Added
+- **Spotify Link & Playlist Support:** Accepts `open.spotify.com/...` (tracks, playlists, albums, artists, episodes), `spotify.link/...`, and `spotify:...` URIs alongside YouTube links, launching `com.spotify.music` directly with browser fallback.
+- **QR Code Pairing for Remote Control:** Enabling **Remote Host** now generates a scannable pairing QR code (`torchtube://pair?ip=...&port=...&pin=...`) with your local IP and PIN, and the **Remote** tab includes a **Scan QR** camera button (`zxing-android-embedded`) to pair and ping in one step.
+- **Unit Tests:** Expanded `UrlValidatorTest` for Spotify links/URIs and `RemoteProtocolTest` for QR pairing payload encoding/decoding.
+
+## [2.0.0] - 2026-12-03
+### Added
+- **Modernized 3-Tab Material 3 UI:** Redesigned dark slate (`#0B101B`) + torch amber (`#FF9F1C`) + gear cyan (`#38BDF8`) interface with a top hero bar, live status pill, and 3-tab bottom navigation (`Control`, `Media & Sched`, `Remote`).
+- **Custom App Logo:** Cropped and centered the uploaded TorchTube Automator emblem into the adaptive launcher icon (`mipmap-xxxhdpi/ic_launcher_foreground.png`), in-app hero header, and About card (`drawable-nodpi/ic_brand_logo.png`).
+- **Local Music Playlist:** Pick multiple audio files at once (`OpenMultipleDocuments`), remove individual tracks or clear the playlist, toggle **Loop** and **Shuffle**, and step with **Prev / Next** controls while playing sequentially in the background (even when locked).
+- **Built-in Wi-Fi & Bluetooth Remote Control:** Run one phone as a **Remote Host** (with 4-digit PIN) and control it from another TorchTube phone over **Same Wi-Fi** (UDP auto-discovery + HTTP) or **paired Bluetooth Classic (RFCOMM)** — trigger START/STOP, Torch ON/OFF, Volume +/-, switch Routine Mode, and sync remote Start schedules.
+- **Unit Tests:** Added `PlaylistNavigatorTest` and `RemoteProtocolTest`.
+
+## [1.2.1] - 2026-12-02
+### Added
+- **About Card:** Added an About section at the bottom of the main screen displaying the app version and developer credit (`Developed by Harold Trinidad`).
+
+## [1.2.0] - 2026-12-02
+### Added
+- **Routine Action Mode (`Both` / `Media Only` / `Flashlight`):** Choose whether START/STOP triggers control both flashlight and media, media/YouTube only, or flashlight only. STOP routines cleanly match the selected mode.
+- **Custom Media Volume Control:** Live 0–100% Media Volume slider for immediate adjustment plus an optional **"Apply this volume on START routine"** toggle.
+- **Custom Manual Flashlight Control:** Independent manual Flashlight ON/OFF switch plus a Torch Brightness slider (enabled on Android 13+ hardware; clearly labeled ON/OFF-only on Android 10 Galaxy Note 9).
+- **Unit Tests:** Added `RoutineControlsTest` covering volume percentage mapping and `RoutineActionMode` target flags.
+
+## [1.1.0] - 2026-12-02
+### Fixed
+- **YouTube background link redirection:** Added `FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_CLEAR_TASK` when launching `com.google.android.youtube` so triggering a routine while YouTube is already open in the background forces it to navigate to and play the configured URL instead of resuming the previous screen.
+
+### Added
+- **Local Music Fallback & Lockscreen Playback:** Pick any local audio file (MP3/M4A/WAV) and choose between the **Built-in Background Player** (uses `MediaPlayer` + `PARTIAL_WAKE_LOCK` to play even while the phone screen is off and locked) or any installed music app.
+- **Smart Auto-Fallback:** Automatically plays the configured local music file when the device is offline, YouTube is unavailable, the phone is securely locked, or when **"Always use local music"** is enabled.
+- **Voice Volume Commands:** Added `"volume up"` / `"louder"` / `"increase volume"` and `"volume down"` / `"quieter"` / `"lower volume"` voice commands (steps media volume by 20% with system UI indicator).
+- **Voice Flashlight Brightness Commands:** Added `"flashlight brighter"` / `"increase brightness"` and `"flashlight dimmer"` / `"torch dimmer"` voice commands (uses Camera2 `turnOnTorchWithStrengthLevel` on Android 13+; displays a clear hardware/OS notice on Android 10–12 devices like Galaxy Note 9 where Camera2 only supports ON/OFF).
+- **App Version Badge & Changelog:** Displayed `v1.1.0` in the main header and added versioned APK artifacts (`dist/TorchTubeAutomator-v1.1.0.apk`).
+
+## [1.0.0] - 2026-12-02
+### Added
+- Initial release of **TorchTube Automator** (`minSdk 26`, `targetSdk 33`, `compileSdk 34`).
+- Rear camera flashlight (`CameraManager.setTorchMode`) synchronized with YouTube URL launcher (`WakeAndLaunchActivity`).
+- Exact `AlarmManager.setExactAndAllowWhileIdle()` Start/Stop scheduler with repeat days, overnight stop rollover, and `BOOT_COMPLETED` rescheduling.
+- Persistent microphone `ForegroundService` with **3-Clap Mode** (16 kHz PCM transient detector, toggle with 2s cooldown) and offline-first **Voice Command Mode** (`SpeechRecognizer`).
+- Guided Samsung Android 10 onboarding card for Overlay and Battery Optimization exemptions, plus 1-click Windows ADB installer (`install-note9.bat`).

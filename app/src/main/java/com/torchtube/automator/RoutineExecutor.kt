@@ -1,0 +1,695 @@
+package com.torchtube.automator
+
+import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import android.view.KeyEvent
+import android.widget.Toast
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+class PlaylistNavigator(
+    val trackCount: Int,
+    val loop: Boolean,
+    val shuffle: Boolean,
+    seed: Long? = null
+) {
+    private val rng: Random = if (seed != null) Random(seed) else Random.Default
+    private var order: List<Int> = buildOrder()
+    private var cursor: Int = 0
+
+    private fun buildOrder(): List<Int> {
+        if (trackCount <= 0) return emptyList()
+        val base = (0 until trackCount).toMutableList()
+        if (shuffle && base.size > 1) {
+            base.shuffle(rng)
+        }
+        return base
+    }
+
+    fun currentIndex(): Int? = order.getOrNull(cursor)
+
+    fun next(): Int? {
+        if (order.isEmpty()) return null
+        if (cursor + 1 < order.size) {
+            cursor += 1
+            return order[cursor]
+        }
+        if (loop) {
+            if (shuffle && order.size > 1) {
+                order = buildOrder()
+            }
+            cursor = 0
+            return order[cursor]
+        }
+        return null
+    }
+
+    fun previous(): Int? {
+        if (order.isEmpty()) return null
+        if (cursor > 0) {
+            cursor -= 1
+            return order[cursor]
+        }
+        if (loop) {
+            cursor = order.lastIndex
+            return order[cursor]
+        }
+        return order[0]
+    }
+
+    fun reset() {
+        order = buildOrder()
+        cursor = 0
+    }
+}
+
+object RoutineExecutor {
+    private const val TAG = "RoutineExecutor"
+    private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
+    private const val SPOTIFY_PACKAGE = "com.spotify.music"
+
+    @Volatile
+    var isRoutineRunning: Boolean = false
+        private set
+
+    @Volatile
+    var isTorchOn: Boolean = false
+        private set
+
+    @Volatile
+    var nowPlayingTitle: String = ""
+        private set
+
+    @Volatile
+    private var torchStrengthLevel: Int = -1
+
+    @Volatile
+    private var audioSessionToken: Int = 0
+
+    private var mediaPlayer: MediaPlayer? = null
+    private var navigator: PlaylistNavigator? = null
+
+    fun executeStartRoutine(context: Context) {
+        val appContext = context.applicationContext
+        val prefs = Prefs(appContext)
+        val mode = prefs.routineActionMode
+
+        if (mode.includesTorch) {
+            setTorch(appContext, true)
+        }
+
+        isRoutineRunning = true
+        if (!mode.includesMedia) return
+
+        wakeScreenBriefly(appContext)
+        if (prefs.applyVolumeOnStart) {
+            setVolumePercent(appContext, prefs.targetVolumePercent, showUi = false)
+        }
+
+        val playlist = prefs.localPlaylist
+        if (shouldUseLocalMusic(appContext, prefs, playlist)) {
+            navigator = PlaylistNavigator(
+                trackCount = playlist.size,
+                loop = prefs.loopPlaylist,
+                shuffle = prefs.shufflePlaylist
+            )
+            if (playCurrentPlaylistTrack(appContext, playlist, prefs.preferredMusicPackage)) {
+                return
+            }
+        }
+
+        val url = prefs.youtubeUrl
+        if (prefs.youtubeAudioOnlyMode && UrlValidator.isValidYouTubeUrl(url)) {
+            playYouTubeAudioOnly(appContext, url)
+            return
+        }
+
+        if (UrlValidator.isValidMediaUrl(url)) {
+            val wakeIntent = Intent(appContext, WakeAndLaunchActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                )
+                putExtra(WakeAndLaunchActivity.EXTRA_URL, url)
+            }
+            try {
+                appContext.startActivity(wakeIntent)
+            } catch (e: Exception) {
+                Log.w(TAG, "WakeAndLaunchActivity failed; launching directly", e)
+                launchMediaUrl(appContext, url)
+            }
+        } else {
+            Log.w(TAG, "Invalid media URL configured: $url")
+        }
+    }
+
+    fun executeStopRoutine(context: Context) {
+        val appContext = context.applicationContext
+        val mode = Prefs(appContext).routineActionMode
+
+        if (mode.includesTorch) {
+            setTorch(appContext, false)
+            torchStrengthLevel = -1
+        }
+
+        isRoutineRunning = false
+        if (!mode.includesMedia) return
+
+        stopLocalMediaPlayer()
+        sendMediaPause(appContext)
+        navigateHome(appContext)
+    }
+
+    fun toggleRoutine(context: Context) {
+        if (isRoutineRunning) {
+            executeStopRoutine(context)
+        } else {
+            executeStartRoutine(context)
+        }
+    }
+
+    fun nextTrack(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val prefs = Prefs(appContext)
+        val playlist = prefs.localPlaylist
+        if (playlist.isEmpty()) return false
+        val nav = ensureNavigator(playlist, prefs)
+        nav.next() ?: return false
+        return playCurrentPlaylistTrack(appContext, playlist, prefs.preferredMusicPackage)
+    }
+
+    fun previousTrack(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val prefs = Prefs(appContext)
+        val playlist = prefs.localPlaylist
+        if (playlist.isEmpty()) return false
+        val nav = ensureNavigator(playlist, prefs)
+        nav.previous() ?: return false
+        return playCurrentPlaylistTrack(appContext, playlist, prefs.preferredMusicPackage)
+    }
+
+    fun invalidatePlaylist() {
+        navigator = null
+    }
+
+    fun percentToStreamVolume(percent: Int, maxVolume: Int): Int {
+        if (maxVolume <= 0) return 0
+        val clamped = percent.coerceIn(0, 100)
+        return ((clamped / 100.0) * maxVolume).roundToInt().coerceIn(0, maxVolume)
+    }
+
+    fun streamVolumeToPercent(current: Int, maxVolume: Int): Int {
+        if (maxVolume <= 0) return 0
+        return ((current.toDouble() / maxVolume) * 100.0).roundToInt().coerceIn(0, 100)
+    }
+
+    fun setVolumePercent(context: Context, percent: Int, showUi: Boolean = true) {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return
+        val target = percentToStreamVolume(percent, max)
+        val flags = if (showUi) AudioManager.FLAG_SHOW_UI else 0
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, flags)
+    }
+
+    fun getCurrentVolumePercent(context: Context): Int {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 70
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        return streamVolumeToPercent(current, max)
+    }
+
+    fun adjustVolume(context: Context, raise: Boolean) {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return
+        val step = maxOf(1, (max * 0.20).roundToInt())
+        val next = (if (raise) current + step else current - step).coerceIn(0, max)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next, AudioManager.FLAG_SHOW_UI)
+    }
+
+    fun getMaxTorchStrengthLevel(context: Context): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return 1
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return 1
+        val cameraId = findFlashCameraId(cameraManager) ?: return 1
+        return try {
+            cameraManager.getCameraCharacteristics(cameraId)
+                .get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
+        } catch (_: Exception) {
+            1
+        }
+    }
+
+    fun setTorchStrengthLevel(context: Context, level: Int): Boolean {
+        val appContext = context.applicationContext
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            val cameraId = cameraManager?.let { findFlashCameraId(it) }
+            if (cameraManager != null && cameraId != null) {
+                try {
+                    val maxLevel = cameraManager.getCameraCharacteristics(cameraId)
+                        .get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
+                    if (maxLevel > 1) {
+                        val clamped = level.coerceIn(1, maxLevel)
+                        cameraManager.turnOnTorchWithStrengthLevel(cameraId, clamped)
+                        torchStrengthLevel = clamped
+                        isTorchOn = true
+                        return true
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed setting torch strength level", e)
+                }
+            }
+        }
+        return setTorch(appContext, true)
+    }
+
+    fun adjustTorchBrightness(context: Context, brighter: Boolean) {
+        val appContext = context.applicationContext
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            val cameraId = cameraManager?.let { findFlashCameraId(it) }
+            if (cameraManager != null && cameraId != null) {
+                try {
+                    val chars = cameraManager.getCameraCharacteristics(cameraId)
+                    val maxLevel = chars.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
+                    if (maxLevel > 1) {
+                        val defaultLevel = chars.get(CameraCharacteristics.FLASH_INFO_STRENGTH_DEFAULT_LEVEL)
+                            ?: maxLevel
+                        val current = if (torchStrengthLevel > 0) torchStrengthLevel else defaultLevel
+                        val step = maxOf(1, maxLevel / 5)
+                        val next = (if (brighter) current + step else current - step).coerceIn(1, maxLevel)
+                        cameraManager.turnOnTorchWithStrengthLevel(cameraId, next)
+                        torchStrengthLevel = next
+                        isTorchOn = true
+                        showToast(appContext, "Flashlight brightness: $next / $maxLevel")
+                        return
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed adjusting torch strength", e)
+                }
+            }
+        }
+        showToast(appContext, "Flashlight dimming requires Android 13+; this device supports ON/OFF only.")
+    }
+
+    fun setTorch(context: Context, enabled: Boolean): Boolean {
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            ?: return false
+        return try {
+            val cameraId = findFlashCameraId(cameraManager)
+            if (cameraId != null) {
+                cameraManager.setTorchMode(cameraId, enabled)
+                isTorchOn = enabled
+                if (!enabled) torchStrengthLevel = -1
+                true
+            } else {
+                Log.w(TAG, "No camera with flash found")
+                false
+            }
+        } catch (e: CameraAccessException) {
+            Log.w(TAG, "CameraAccessException toggling torch=$enabled", e)
+            false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "SecurityException toggling torch=$enabled", e)
+            false
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "IllegalArgumentException toggling torch=$enabled", e)
+            false
+        }
+    }
+
+    fun launchMediaUrl(context: Context, url: String): Boolean {
+        return if (UrlValidator.isSpotifyUrl(url)) {
+            launchSpotify(context, url)
+        } else {
+            launchYouTube(context, url)
+        }
+    }
+
+    fun launchSpotify(context: Context, url: String): Boolean {
+        val uri = Uri.parse(url.trim())
+        val spotifyIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(SPOTIFY_PACKAGE)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TASK
+            )
+        }
+        return try {
+            context.startActivity(spotifyIntent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(browserIntent)
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to open Spotify URL in app or browser", e)
+                false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error starting Spotify activity", e)
+            false
+        }
+    }
+
+    fun launchYouTube(context: Context, url: String): Boolean {
+        val uri = Uri.parse(url.trim())
+        val ytIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(YOUTUBE_PACKAGE)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TASK
+            )
+        }
+        return try {
+            context.startActivity(ytIntent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(browserIntent)
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to open URL in YouTube or browser", e)
+                false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error starting YouTube activity", e)
+            false
+        }
+    }
+
+    fun stopLocalMediaPlayer() {
+        synchronized(this) {
+            audioSessionToken++
+            try {
+                mediaPlayer?.let { player ->
+                    if (player.isPlaying) {
+                        player.stop()
+                    }
+                    player.release()
+                }
+            } catch (_: Exception) {
+            } finally {
+                mediaPlayer = null
+                nowPlayingTitle = ""
+            }
+        }
+    }
+
+    private fun playYouTubeAudioOnly(context: Context, url: String) {
+        val token = synchronized(this) { ++audioSessionToken }
+        nowPlayingTitle = "Loading YouTube audio..."
+        Thread({
+            try {
+                val urls = if (YouTubeAudioExtractor.isYouTubePlaylistUrl(url)) {
+                    YouTubeAudioExtractor.resolvePlaylistVideoUrls(url)
+                        .ifEmpty { listOf(url) }
+                } else {
+                    listOf(url)
+                }
+                playYouTubeQueueAt(context, urls, 0, token)
+            } catch (e: Exception) {
+                Log.w(TAG, "YouTube audio-only failed for $url", e)
+                if (audioSessionToken != token) return@Thread
+                nowPlayingTitle = ""
+                val prefs = Prefs(context)
+                val fallback = prefs.localPlaylist
+                if (fallback.isNotEmpty()) {
+                    showToast(context, "YouTube audio unavailable; playing local playlist.")
+                    navigator = PlaylistNavigator(fallback.size, prefs.loopPlaylist, prefs.shufflePlaylist)
+                    playCurrentPlaylistTrack(context, fallback, prefs.preferredMusicPackage)
+                } else {
+                    showToast(context, "YouTube audio unavailable: ${e.message ?: "network error"}")
+                }
+            }
+        }, "TorchTube-YtAudio").start()
+    }
+
+    private fun playYouTubeQueueAt(
+        context: Context,
+        urls: List<String>,
+        index: Int,
+        token: Int
+    ) {
+        if (audioSessionToken != token || index !in urls.indices) {
+            if (audioSessionToken == token) stopLocalMediaPlayer()
+            return
+        }
+        val videoUrl = urls[index]
+        val resolved = YouTubeAudioExtractor.resolveAudioTrack(videoUrl)
+        if (audioSessionToken != token) return
+
+        val cached = YouTubeAudioExtractor.findCachedTrackFile(context, resolved.id)
+        val source = if (cached != null) Uri.fromFile(cached).toString() else resolved.streamUrl
+        playAudioSource(context, source, resolved.title, token) {
+            Thread({
+                try {
+                    playYouTubeQueueAt(context, urls, index + 1, token)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed advancing YouTube audio queue", e)
+                    if (audioSessionToken == token) stopLocalMediaPlayer()
+                }
+            }, "TorchTube-YtNext").start()
+        }
+    }
+
+    private fun playAudioSource(
+        context: Context,
+        source: String,
+        title: String,
+        expectedToken: Int? = null,
+        onComplete: () -> Unit
+    ): Boolean {
+        synchronized(this) {
+            if (expectedToken != null && audioSessionToken != expectedToken) return false
+            try {
+                mediaPlayer?.let { player ->
+                    if (player.isPlaying) player.stop()
+                    player.release()
+                }
+            } catch (_: Exception) {
+            } finally {
+                mediaPlayer = null
+            }
+
+            return try {
+                val player = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    setWakeMode(context.applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+                    if (source.startsWith("http://") || source.startsWith("https://")) {
+                        setDataSource(source)
+                    } else {
+                        setDataSource(context, Uri.parse(source))
+                    }
+                    setOnCompletionListener { onComplete() }
+                    prepare()
+                    start()
+                }
+                mediaPlayer = player
+                nowPlayingTitle = title
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "Built-in MediaPlayer failed for $source", e)
+                stopLocalMediaPlayer()
+                false
+            }
+        }
+    }
+
+    private fun ensureNavigator(playlist: List<AudioTrack>, prefs: Prefs): PlaylistNavigator {
+        val current = navigator
+        if (current != null &&
+            current.trackCount == playlist.size &&
+            current.loop == prefs.loopPlaylist &&
+            current.shuffle == prefs.shufflePlaylist
+        ) {
+            return current
+        }
+        return PlaylistNavigator(
+            trackCount = playlist.size,
+            loop = prefs.loopPlaylist,
+            shuffle = prefs.shufflePlaylist
+        ).also { navigator = it }
+    }
+
+    private fun playCurrentPlaylistTrack(
+        context: Context,
+        playlist: List<AudioTrack>,
+        preferredPackage: String
+    ): Boolean {
+        val nav = ensureNavigator(playlist, Prefs(context))
+        val idx = nav.currentIndex() ?: return false
+        val track = playlist.getOrNull(idx) ?: return false
+        val uri = Uri.parse(track.uri)
+
+        if (preferredPackage.isBlank()) {
+            return playAudioSource(context, track.uri, track.name) {
+                val prefs = Prefs(context)
+                val latestList = prefs.localPlaylist
+                val latestNav = ensureNavigator(latestList, prefs)
+                if (latestNav.next() != null) {
+                    playCurrentPlaylistTrack(context, latestList, prefs.preferredMusicPackage)
+                } else {
+                    stopLocalMediaPlayer()
+                }
+            }
+        }
+
+        val musicIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "audio/*")
+            setPackage(preferredPackage)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+        }
+        return try {
+            context.startActivity(musicIntent)
+            nowPlayingTitle = track.name
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "External music app $preferredPackage failed; falling back to built-in player", e)
+            playCurrentPlaylistTrack(context, playlist, "")
+        }
+    }
+
+    private fun shouldUseLocalMusic(
+        context: Context,
+        prefs: Prefs,
+        playlist: List<AudioTrack>
+    ): Boolean {
+        if (playlist.isEmpty()) return false
+        if (prefs.alwaysUseLocalMusic) return true
+        if (!isNetworkAvailable(context)) return true
+        if (isDeviceSecurelyLocked(context)) return true
+        if (!isPackageInstalled(context, YOUTUBE_PACKAGE) && !UrlValidator.isValidMediaUrl(prefs.youtubeUrl)) {
+            return true
+        }
+        return false
+    }
+
+    private fun isNetworkAvailable(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun isDeviceSecurelyLocked(context: Context): Boolean {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
+        return km.isKeyguardLocked && km.isDeviceLocked
+    }
+
+    private fun isPackageInstalled(context: Context, packageName: String): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, 0)
+            }
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+
+    private fun findFlashCameraId(cameraManager: CameraManager): String? {
+        return cameraManager.cameraIdList.firstOrNull { id ->
+            val chars = cameraManager.getCameraCharacteristics(id)
+            val facing = chars.get(CameraCharacteristics.LENS_FACING)
+            val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            facing == CameraCharacteristics.LENS_FACING_BACK && hasFlash
+        } ?: cameraManager.cameraIdList.firstOrNull { id ->
+            cameraManager.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wakeScreenBriefly(context: Context) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val wakeLock = pm.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "TorchTube:StartRoutineWakeLock"
+        )
+        try {
+            wakeLock.acquire(5_000L)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to acquire wake lock", e)
+        } finally {
+            if (wakeLock.isHeld) {
+                try {
+                    wakeLock.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun sendMediaPause(context: Context) {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        try {
+            audioManager.dispatchMediaKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE)
+            )
+            audioManager.dispatchMediaKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE)
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed dispatching media pause key event", e)
+        }
+    }
+
+    private fun navigateHome(context: Context) {
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(homeIntent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed navigating to Home screen", e)
+        }
+    }
+
+    private fun showToast(context: Context, message: String) {
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+}

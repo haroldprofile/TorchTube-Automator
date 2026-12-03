@@ -1,0 +1,15 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+dist/*.apk
+
+# Local configuration & IDE files
+local.properties
+.idea/
+*.iml
+captures/
+.cxx/
+*.hprof
+*.jks
+*.keystore
