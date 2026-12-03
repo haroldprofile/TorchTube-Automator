@@ -21,6 +21,8 @@ import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
 import android.widget.Toast
+import java.io.File
+import java.io.IOException
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -409,18 +411,22 @@ object RoutineExecutor {
     fun stopLocalMediaPlayer() {
         synchronized(this) {
             audioSessionToken++
-            try {
-                mediaPlayer?.let { player ->
-                    if (player.isPlaying) {
-                        player.stop()
-                    }
-                    player.release()
+            releaseMediaPlayerLocked()
+        }
+    }
+
+    private fun releaseMediaPlayerLocked() {
+        try {
+            mediaPlayer?.let { player ->
+                if (player.isPlaying) {
+                    player.stop()
                 }
-            } catch (_: Exception) {
-            } finally {
-                mediaPlayer = null
-                nowPlayingTitle = ""
+                player.release()
             }
+        } catch (_: Exception) {
+        } finally {
+            mediaPlayer = null
+            nowPlayingTitle = ""
         }
     }
 
@@ -429,55 +435,111 @@ object RoutineExecutor {
         nowPlayingTitle = "Loading YouTube audio..."
         Thread({
             try {
-                val urls = if (YouTubeAudioExtractor.isYouTubePlaylistUrl(url)) {
-                    YouTubeAudioExtractor.resolvePlaylistVideoUrls(url)
-                        .ifEmpty { listOf(url) }
-                } else {
-                    listOf(url)
-                }
+                val urls = resolvePlaybackQueueUrls(url)
                 playYouTubeQueueAt(context, urls, 0, token)
             } catch (e: Exception) {
-                Log.w(TAG, "YouTube audio-only failed for $url", e)
-                if (audioSessionToken != token) return@Thread
-                nowPlayingTitle = ""
-                val prefs = Prefs(context)
-                val fallback = prefs.localPlaylist
-                if (fallback.isNotEmpty()) {
-                    showToast(context, "YouTube audio unavailable; playing local playlist.")
-                    navigator = PlaylistNavigator(fallback.size, prefs.loopPlaylist, prefs.shufflePlaylist)
-                    playCurrentPlaylistTrack(context, fallback, prefs.preferredMusicPackage)
-                } else {
-                    showToast(context, "YouTube audio unavailable: ${e.message ?: "network error"}")
-                }
+                handleYouTubeAudioFallback(context, url, token, e)
             }
         }, "TorchTube-YtAudio").start()
+    }
+
+    private fun handleYouTubeAudioFallback(
+        context: Context,
+        url: String,
+        token: Int,
+        error: Exception
+    ) {
+        Log.w(TAG, "YouTube audio-only failed for $url", error)
+        if (audioSessionToken != token) return
+        nowPlayingTitle = ""
+        val prefs = Prefs(context)
+        val fallback = prefs.localPlaylist
+        if (fallback.isNotEmpty()) {
+            showToast(context, "YouTube audio unavailable; playing local playlist.")
+            navigator = PlaylistNavigator(fallback.size, prefs.loopPlaylist, prefs.shufflePlaylist)
+            playCurrentPlaylistTrack(context, fallback, prefs.preferredMusicPackage)
+        } else {
+            showToast(context, "YouTube audio unavailable: ${error.message ?: "network error"}")
+        }
+    }
+
+    internal fun resolvePlaybackQueueUrls(
+        url: String,
+        isPlaylistUrl: (String) -> Boolean = YouTubeAudioExtractor::isYouTubePlaylistUrl,
+        playlistResolver: (String) -> List<String> = { YouTubeAudioExtractor.resolvePlaylistVideoUrls(it) },
+        hasWatchVideoId: (String) -> Boolean = YouTubeAudioExtractor::hasWatchVideoId
+    ): List<String> {
+        val trimmed = url.trim()
+        if (!isPlaylistUrl(trimmed)) return listOf(trimmed)
+        return try {
+            playlistResolver(trimmed).ifEmpty { listOf(trimmed) }
+        } catch (e: Exception) {
+            if (hasWatchVideoId(trimmed)) {
+                listOf(trimmed)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    internal fun resolveDirectStreamSource(
+        videoUrl: String,
+        audioResolver: (String) -> ResolvedAudio = YouTubeAudioExtractor::resolveAudioTrack,
+        cachedFileFinder: (String) -> File? = { null },
+        fileUriBuilder: (File) -> String = { Uri.fromFile(it).toString() }
+    ): Pair<String, String> {
+        val resolved = audioResolver(videoUrl)
+        val cached = cachedFileFinder(resolved.id)
+        val source = if (cached != null) fileUriBuilder(cached) else resolved.streamUrl
+        return source to resolved.title
     }
 
     private fun playYouTubeQueueAt(
         context: Context,
         urls: List<String>,
-        index: Int,
+        startIndex: Int,
         token: Int
     ) {
-        if (audioSessionToken != token || index !in urls.indices) {
-            if (audioSessionToken == token) stopLocalMediaPlayer()
-            return
-        }
-        val videoUrl = urls[index]
-        val resolved = YouTubeAudioExtractor.resolveAudioTrack(videoUrl)
-        if (audioSessionToken != token) return
+        var index = startIndex
+        while (audioSessionToken == token && index in urls.indices) {
+            val videoUrl = urls[index]
+            try {
+                val (source, title) = resolveDirectStreamSource(
+                    videoUrl = videoUrl,
+                    cachedFileFinder = { videoId ->
+                        YouTubeAudioExtractor.findCachedTrackFile(context, videoId)
+                    }
+                )
+                if (audioSessionToken != token) return
 
-        val cached = YouTubeAudioExtractor.findCachedTrackFile(context, resolved.id)
-        val source = if (cached != null) Uri.fromFile(cached).toString() else resolved.streamUrl
-        playAudioSource(context, source, resolved.title, token) {
-            Thread({
-                try {
-                    playYouTubeQueueAt(context, urls, index + 1, token)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed advancing YouTube audio queue", e)
-                    if (audioSessionToken == token) stopLocalMediaPlayer()
+                val currentIndex = index
+                val started = playAudioSource(context, source, title, token) {
+                    Thread({
+                        try {
+                            playYouTubeQueueAt(context, urls, currentIndex + 1, token)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed advancing YouTube audio queue", e)
+                            if (audioSessionToken == token) stopLocalMediaPlayer()
+                        }
+                    }, "TorchTube-YtNext").start()
                 }
-            }, "TorchTube-YtNext").start()
+                if (started) {
+                    return
+                }
+                if (index == 0) {
+                    throw IOException("MediaPlayer failed to start playback for $title")
+                }
+                Log.w(TAG, "Skipping unplayable track at queue index $index: $videoUrl")
+            } catch (e: Exception) {
+                if (index == 0) {
+                    throw e
+                }
+                Log.w(TAG, "Failed resolving/playing YouTube track at index $index: $videoUrl", e)
+            }
+            index++
+        }
+        if (audioSessionToken == token) {
+            stopLocalMediaPlayer()
         }
     }
 
@@ -509,8 +571,11 @@ object RoutineExecutor {
                             .build()
                     )
                     setWakeMode(context.applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
-                    if (source.startsWith("http://") || source.startsWith("https://")) {
-                        setDataSource(source)
+                    if (source.startsWith("http://", ignoreCase = true) ||
+                        source.startsWith("https://", ignoreCase = true)
+                    ) {
+                        val headers = mapOf("User-Agent" to YouTubeAudioExtractor.DEFAULT_USER_AGENT)
+                        setDataSource(context, Uri.parse(source), headers)
                     } else {
                         setDataSource(context, Uri.parse(source))
                     }
@@ -523,7 +588,7 @@ object RoutineExecutor {
                 true
             } catch (e: Exception) {
                 Log.e(TAG, "Built-in MediaPlayer failed for $source", e)
-                stopLocalMediaPlayer()
+                releaseMediaPlayerLocked()
                 false
             }
         }

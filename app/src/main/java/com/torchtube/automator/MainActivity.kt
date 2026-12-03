@@ -484,9 +484,23 @@ class MainActivity : AppCompatActivity() {
 
         Thread({
             var addedCount = 0
+            var existingCount = 0
+            var failedCount = 0
+            var firstError: Exception? = null
             try {
                 val urls = if (YouTubeAudioExtractor.isYouTubePlaylistUrl(url)) {
-                    YouTubeAudioExtractor.resolvePlaylistVideoUrls(url)
+                    try {
+                        YouTubeAudioExtractor.resolvePlaylistVideoUrls(url)
+                            .ifEmpty {
+                                if (YouTubeAudioExtractor.hasWatchVideoId(url)) listOf(url) else emptyList()
+                            }
+                    } catch (e: Exception) {
+                        if (YouTubeAudioExtractor.hasWatchVideoId(url)) {
+                            listOf(url)
+                        } else {
+                            throw e
+                        }
+                    }
                 } else {
                     listOf(url)
                 }
@@ -496,36 +510,52 @@ class MainActivity : AppCompatActivity() {
 
                 for ((idx, videoUrl) in urls.withIndex()) {
                     if (cancelCaching) break
-                    runOnUiThread {
-                        binding.tvCacheProgress.text = "Caching ${idx + 1} / ${urls.size}..."
-                    }
-                    val resolved = YouTubeAudioExtractor.resolveAudioTrack(videoUrl)
-                    if (cancelCaching) break
-                    runOnUiThread {
-                        binding.tvCacheProgress.text = "Downloading ${idx + 1}/${urls.size}: ${resolved.title}"
-                    }
-                    val track = YouTubeAudioExtractor.cacheTrackToOffline(
-                        context = this,
-                        resolved = resolved,
-                        isCancelled = { cancelCaching }
-                    )
-                    val currentList = prefs.localPlaylist.toMutableList()
-                    if (currentList.none { it.uri == track.uri }) {
-                        currentList.add(track)
-                        prefs.localPlaylist = currentList
-                        RoutineExecutor.invalidatePlaylist()
-                        addedCount++
+                    try {
                         runOnUiThread {
-                            renderPlaylist()
-                            syncHeroAndNowPlaying()
+                            binding.tvCacheProgress.text = "Caching ${idx + 1} / ${urls.size}..."
                         }
+                        val resolved = YouTubeAudioExtractor.resolveAudioTrack(videoUrl)
+                        if (cancelCaching) break
+                        runOnUiThread {
+                            binding.tvCacheProgress.text = "Downloading ${idx + 1}/${urls.size}: ${resolved.title}"
+                        }
+                        val track = YouTubeAudioExtractor.cacheTrackToOffline(
+                            context = this,
+                            resolved = resolved,
+                            isCancelled = { cancelCaching }
+                        )
+                        val currentList = prefs.localPlaylist.toMutableList()
+                        if (currentList.none { it.uri == track.uri }) {
+                            currentList.add(track)
+                            prefs.localPlaylist = currentList
+                            RoutineExecutor.invalidatePlaylist()
+                            addedCount++
+                            runOnUiThread {
+                                renderPlaylist()
+                                syncHeroAndNowPlaying()
+                            }
+                        } else {
+                            existingCount++
+                        }
+                    } catch (_: java.util.concurrent.CancellationException) {
+                        break
+                    } catch (e: Exception) {
+                        if (cancelCaching) break
+                        failedCount++
+                        if (firstError == null) firstError = e
                     }
                 }
+
+                if (!cancelCaching && addedCount == 0 && existingCount == 0 && failedCount > 0) {
+                    throw (firstError ?: IllegalStateException("No tracks cached"))
+                }
+
                 runOnUiThread {
-                    val status = if (cancelCaching) {
-                        "Cancelled ($addedCount cached)."
-                    } else {
-                        "Cached $addedCount track(s) to Local Playlist."
+                    val status = when {
+                        cancelCaching -> "Cancelled ($addedCount cached)."
+                        failedCount > 0 ->
+                            "Cached $addedCount track(s) ($failedCount failed: ${firstError?.message ?: "error"})."
+                        else -> "Cached $addedCount track(s) to Local Playlist."
                     }
                     binding.tvCacheProgress.text = status
                 }

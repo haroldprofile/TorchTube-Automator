@@ -63,7 +63,7 @@
                     android:background="?attr/colorPrimaryContainer"
                     android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
-                    android:text="v2.4.3"
+                    android:text="v2.4.4"
                     android:textColor="?attr/colorOnPrimaryContainer"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -1290,7 +1290,7 @@
                                     android:id="@+id/tvAboutVersion"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Version 2.4.3"
+                                    android:text="Version 2.4.4"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>

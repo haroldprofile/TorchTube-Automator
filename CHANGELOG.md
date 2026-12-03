@@ -2,6 +2,14 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.4.4] - 2026-12-03
+### Fixed
+- **YouTube `"The page needs to be reloaded."` Error Across All Audio Paths:** Upgraded `NewPipeExtractor` from `v0.24.8` to `v0.27.1` (and `desugar_jdk_libs_nio` to `2.1.5`) so single videos, playlists, direct background streaming, and **Cache Offline** downloads resolve cleanly without YouTube reload failures.
+- **Downloader, Stream Selection & Caller Resilience:** Hardened `OkHttpNewPipeDownloader` (Firefox ESR default User-Agent when absent, `Accept-Language`, `POST` `Content-Type` preservation, HTTP `429 -> ReCaptchaException`), restricted audio selection to `DeliveryMethod.PROGRESSIVE_HTTP` with progressive muxed fallback, added `.tmp` cleanup in `finally`, supported `file:/` and `file:///` safely, added `/watch?v=...&list=...` single-video caching fallback when playlist lookup fails, and hardened `RoutineExecutor` `MediaPlayer` queue/stream headers.
+
+### Tests
+- Expanded `YouTubeAudioExtractorTest` to 18 tests (17 offline JVM tests + 1 `-Dtorchtube.liveYoutubeTest=true` live YouTube verification test).
+
 ## [2.4.3] - 2026-12-03
 ### Added
 - **Share App QR Code Modal (`dialog_share_app.xml`):** Added a **Share App** button in the **About** card beside **Check Updates** that generates a scannable QR code pointing to the direct latest-APK download URL (`TorchTubeAutomator-latest.apk`), plus **Copy Link** and Android **Share Link** buttons.

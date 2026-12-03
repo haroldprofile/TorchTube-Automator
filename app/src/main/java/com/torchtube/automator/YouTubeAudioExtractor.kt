@@ -2,6 +2,7 @@ package com.torchtube.automator
 
 import android.content.Context
 import android.net.Uri
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
@@ -9,8 +10,12 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -31,31 +36,50 @@ data class ResolvedAudio(
     val extension: String
 )
 
-private class OkHttpNewPipeDownloader(
+internal class OkHttpNewPipeDownloader(
     private val client: OkHttpClient
 ) : Downloader() {
 
     override fun execute(request: Request): Response {
         val method = request.httpMethod()
         val bodyBytes = request.dataToSend()
-        val requestBody = if (bodyBytes != null) {
-            bodyBytes.toRequestBody(null)
-        } else if (method.equals("POST", ignoreCase = true) || method.equals("PUT", ignoreCase = true)) {
-            ByteArray(0).toRequestBody(null)
-        } else {
-            null
+        val contentTypeHeader = request.headers().entries
+            .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+            ?.value
+            ?.firstOrNull { it.isNotBlank() }
+        val mediaType = contentTypeHeader?.toMediaTypeOrNull()
+
+        val requestBody = when {
+            bodyBytes != null -> bodyBytes.toRequestBody(mediaType)
+            method.equals("POST", ignoreCase = true) || method.equals("PUT", ignoreCase = true) ->
+                ByteArray(0).toRequestBody(mediaType)
+            else -> null
         }
 
         val builder = okhttp3.Request.Builder()
             .url(request.url())
             .method(method, requestBody)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            )
+
+        val hasUserAgent = request.headers().entries.any {
+            it.key.equals("User-Agent", ignoreCase = true) && it.value.any { v -> v.isNotBlank() }
+        }
+        if (!hasUserAgent) {
+            builder.header("User-Agent", YouTubeAudioExtractor.DEFAULT_USER_AGENT)
+        }
+
+        val hasAcceptLanguage = request.headers().entries.any {
+            it.key.equals("Accept-Language", ignoreCase = true) && it.value.any { v -> v.isNotBlank() }
+        }
+        if (!hasAcceptLanguage) {
+            Request.getHeadersFromLocalization(request.localization()).forEach { (key, values) ->
+                for (value in values) {
+                    builder.addHeader(key, value)
+                }
+            }
+        }
 
         for ((key, values) in request.headers()) {
+            if (values.isEmpty()) continue
             builder.removeHeader(key)
             for (value in values) {
                 builder.addHeader(key, value)
@@ -63,6 +87,9 @@ private class OkHttpNewPipeDownloader(
         }
 
         client.newCall(builder.build()).execute().use { resp ->
+            if (resp.code == 429) {
+                throw ReCaptchaException("reCaptcha Challenge requested", request.url())
+            }
             val responseBody = resp.body?.string()
             val latestUrl = resp.request.url.toString()
             return Response(
@@ -79,10 +106,21 @@ private class OkHttpNewPipeDownloader(
 object YouTubeAudioExtractor {
     const val MAX_PLAYLIST_CACHE_ITEMS = 20
 
+    internal const val DEFAULT_USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+
+    private val PLAYLIST_ID_REGEX = Regex("^[A-Za-z0-9_-]{10,}$")
+
     @Volatile
     private var initialized = false
 
-    private val httpClient: OkHttpClient by lazy {
+    @Volatile
+    internal var customHttpClient: OkHttpClient? = null
+
+    @Volatile
+    internal var customDownloaderFactory: ((OkHttpClient) -> Downloader)? = null
+
+    private val defaultHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
@@ -90,11 +128,28 @@ object YouTubeAudioExtractor {
             .build()
     }
 
+    private val activeHttpClient: OkHttpClient
+        get() = customHttpClient ?: defaultHttpClient
+
+    internal fun resetForTesting(
+        downloaderFactory: ((OkHttpClient) -> Downloader)? = null,
+        httpClient: OkHttpClient? = null
+    ) {
+        synchronized(this) {
+            initialized = false
+            customDownloaderFactory = downloaderFactory
+            customHttpClient = httpClient
+        }
+    }
+
     private fun ensureInitialized() {
         if (initialized) return
         synchronized(this) {
             if (!initialized) {
-                NewPipe.init(OkHttpNewPipeDownloader(httpClient))
+                val client = activeHttpClient
+                val downloader = customDownloaderFactory?.invoke(client)
+                    ?: OkHttpNewPipeDownloader(client)
+                NewPipe.init(downloader)
                 initialized = true
             }
         }
@@ -140,27 +195,105 @@ object YouTubeAudioExtractor {
         } catch (_: Exception) {
             return false
         }
-        val query = uri.query.orEmpty()
-        val path = uri.path.orEmpty().lowercase()
-        val hasListParam = query.split("&").any { it.startsWith("list=") && it.length > 5 }
-        return hasListParam || path.startsWith("/playlist")
+        val host = uri.host?.lowercase() ?: return false
+        if (host == "youtu.be") return false
+        val path = uri.path.orEmpty().lowercase().trimEnd('/')
+        if (path != "/watch" && path != "/playlist") return false
+        val query = uri.rawQuery.orEmpty()
+        val listId = query.split("&").firstNotNullOfOrNull { part ->
+            val eq = part.indexOf('=')
+            if (eq > 0 && part.substring(0, eq) == "list") {
+                part.substring(eq + 1)
+            } else {
+                null
+            }
+        } ?: return false
+        return PLAYLIST_ID_REGEX.matches(listId)
     }
+
+    internal fun extractWatchVideoId(url: String): String? {
+        val trimmed = url.trim()
+        if (!UrlValidator.isValidYouTubeUrl(trimmed)) return null
+        val uri = try {
+            URI(trimmed)
+        } catch (_: Exception) {
+            return null
+        }
+        val host = uri.host?.lowercase() ?: return null
+        val path = uri.path.orEmpty().trimEnd('/')
+        if (host == "youtu.be") {
+            val id = path.trim('/')
+            return id.ifBlank { null }
+        }
+        val query = uri.rawQuery.orEmpty()
+        val vParam = query.split("&").firstNotNullOfOrNull { part ->
+            val eq = part.indexOf('=')
+            if (eq > 0 && part.substring(0, eq) == "v") {
+                part.substring(eq + 1).takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
+        if (vParam != null) return vParam
+        val segments = path.split('/').filter { it.isNotBlank() }
+        if (segments.size >= 2 && (segments[0] == "shorts" || segments[0] == "live" || segments[0] == "embed")) {
+            return segments[1]
+        }
+        return null
+    }
+
+    internal fun hasWatchVideoId(url: String): Boolean = extractWatchVideoId(url) != null
 
     fun resolveAudioTrack(url: String): ResolvedAudio {
         ensureInitialized()
-        val info = StreamInfo.getInfo(ServiceList.YouTube, url.trim())
-        val candidates = info.audioStreams.mapNotNull { stream ->
-            val streamUrl = stream.content ?: return@mapNotNull null
-            if (streamUrl.isBlank()) return@mapNotNull null
-            val suffix = stream.format?.suffix?.lowercase()?.ifBlank { "m4a" } ?: "m4a"
-            AudioStreamCandidate(
-                url = streamUrl,
-                formatSuffix = suffix,
-                bitrateKbps = stream.averageBitrate
-            )
+        val trimmedUrl = url.trim()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, trimmedUrl)
+        return selectResolvedAudioFromInfo(info, fallbackLabel = trimmedUrl)
+    }
+
+    internal fun selectResolvedAudioFromInfo(
+        info: StreamInfo,
+        fallbackLabel: String = ""
+    ): ResolvedAudio {
+        val audioCandidates = info.audioStreams.orEmpty()
+            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .mapNotNull { stream ->
+                val streamUrl = stream.content
+                if (streamUrl.isBlank()) return@mapNotNull null
+                val suffix = stream.format?.suffix?.lowercase()?.ifBlank { "m4a" } ?: "m4a"
+                AudioStreamCandidate(
+                    url = streamUrl,
+                    formatSuffix = suffix,
+                    bitrateKbps = stream.averageBitrate.coerceAtLeast(0)
+                )
+            }
+
+        @Suppress("DEPRECATION")
+        val muxedFallbackCandidates by lazy {
+            info.videoStreams.orEmpty()
+                .filter {
+                    it.isUrl &&
+                        it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+                        !it.isVideoOnly
+                }
+                .mapNotNull { stream ->
+                    val streamUrl = stream.content
+                    if (streamUrl.isBlank()) return@mapNotNull null
+                    val suffix = stream.format?.suffix?.lowercase()?.ifBlank { "mp4" } ?: "mp4"
+                    AudioStreamCandidate(
+                        url = streamUrl,
+                        formatSuffix = suffix,
+                        bitrateKbps = stream.bitrate.coerceAtLeast(0)
+                    )
+                }
         }
-        val best = pickBestAudioStream(candidates)
-            ?: throw IOException("No playable audio stream found for ${info.name}")
+
+        val best = pickBestAudioStream(audioCandidates)
+            ?: pickBestAudioStream(muxedFallbackCandidates)
+            ?: throw ExtractionException(
+                "No progressive HTTP audio stream found for ${info.name.orEmpty().ifBlank { fallbackLabel }}"
+            )
+
         return ResolvedAudio(
             id = info.id.orEmpty().ifBlank { sanitizeFileName(info.name.orEmpty()) },
             title = info.name.orEmpty().ifBlank { "YouTube Audio" },
@@ -175,7 +308,10 @@ object YouTubeAudioExtractor {
     ): List<String> {
         ensureInitialized()
         val info = PlaylistInfo.getInfo(ServiceList.YouTube, url.trim())
-        val rawUrls = info.relatedItems.mapNotNull { it.url }
+        val rawUrls = info.relatedItems.orEmpty()
+            .filterIsInstance<StreamInfoItem>()
+            .mapNotNull { it.url?.trim() }
+            .filter { it.isNotBlank() }
         return capPlaylistUrls(rawUrls, maxItems)
     }
 
@@ -186,8 +322,11 @@ object YouTubeAudioExtractor {
     }
 
     fun findCachedTrackFile(context: Context, videoId: String): File? {
+        return findCachedTrackFileInDir(getOfflineAudioDir(context), videoId)
+    }
+
+    internal fun findCachedTrackFileInDir(dir: File, videoId: String): File? {
         val safeId = sanitizeFileName(videoId)
-        val dir = getOfflineAudioDir(context)
         val candidates = listOf(
             File(dir, "$safeId.m4a"),
             File(dir, "$safeId.mp4"),
@@ -202,12 +341,26 @@ object YouTubeAudioExtractor {
         resolved: ResolvedAudio,
         isCancelled: () -> Boolean
     ): AudioTrack {
+        return cacheTrackToOfflineInDir(
+            dir = getOfflineAudioDir(context),
+            resolved = resolved,
+            isCancelled = isCancelled,
+            fileUriBuilder = { Uri.fromFile(it).toString() }
+        )
+    }
+
+    internal fun cacheTrackToOfflineInDir(
+        dir: File,
+        resolved: ResolvedAudio,
+        isCancelled: () -> Boolean,
+        fileUriBuilder: (File) -> String = { Uri.fromFile(it).toString() }
+    ): AudioTrack {
+        if (!dir.exists()) dir.mkdirs()
         val safeId = sanitizeFileName(resolved.id)
         val ext = sanitizeFileName(resolved.extension).lowercase()
-        val dir = getOfflineAudioDir(context)
         val finalFile = File(dir, "$safeId.$ext")
         if (finalFile.exists() && finalFile.length() > 0L) {
-            return AudioTrack(uri = Uri.fromFile(finalFile).toString(), name = resolved.title)
+            return AudioTrack(uri = fileUriBuilder(finalFile), name = resolved.title)
         }
 
         val tempFile = File(dir, "$safeId.$ext.tmp")
@@ -215,54 +368,75 @@ object YouTubeAudioExtractor {
 
         val req = okhttp3.Request.Builder()
             .url(resolved.streamUrl)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            )
+            .header("User-Agent", DEFAULT_USER_AGENT)
             .build()
 
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("Download failed with HTTP ${resp.code}")
-            }
-            val body = resp.body ?: throw IOException("Empty download body")
-            body.byteStream().use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    val buffer = ByteArray(8 * 1024)
-                    while (true) {
-                        if (isCancelled()) {
-                            throw CancellationException("Download cancelled")
+        try {
+            activeHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IOException("Download failed with HTTP ${resp.code}")
+                }
+                val body = resp.body ?: throw IOException("Empty download body")
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(8 * 1024)
+                        while (true) {
+                            if (isCancelled()) {
+                                throw CancellationException("Download cancelled")
+                            }
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
                         }
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
+                        output.flush()
                     }
-                    output.flush()
                 }
             }
-        }
 
-        if (isCancelled()) {
-            tempFile.delete()
-            throw CancellationException("Download cancelled")
+            if (isCancelled()) {
+                throw CancellationException("Download cancelled")
+            }
+            if (finalFile.exists()) finalFile.delete()
+            if (!tempFile.renameTo(finalFile)) {
+                tempFile.copyTo(finalFile, overwrite = true)
+                tempFile.delete()
+            }
+            return AudioTrack(uri = fileUriBuilder(finalFile), name = resolved.title)
+        } finally {
+            if (tempFile.exists()) {
+                tempFile.delete()
+            }
         }
-        if (finalFile.exists()) finalFile.delete()
-        if (!tempFile.renameTo(finalFile)) {
-            tempFile.copyTo(finalFile, overwrite = true)
-            tempFile.delete()
+    }
+
+    internal fun extractFileUriPath(uriStr: String): String? {
+        if (!uriStr.startsWith("file:/", ignoreCase = true)) return null
+        return try {
+            URI(uriStr).path?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            try {
+                Uri.parse(uriStr).path
+            } catch (_: Exception) {
+                null
+            }
         }
-        return AudioTrack(uri = Uri.fromFile(finalFile).toString(), name = resolved.title)
     }
 
     fun deleteIfPrivateCacheFile(context: Context, uriStr: String) {
-        if (!uriStr.startsWith("file://")) return
-        val path = Uri.parse(uriStr).path ?: return
+        deleteIfPrivateCacheFileInDir(getOfflineAudioDir(context), uriStr)
+    }
+
+    internal fun deleteIfPrivateCacheFileInDir(cacheDir: File, uriStr: String) {
+        val path = extractFileUriPath(uriStr) ?: return
         val target = File(path)
-        val cacheDir = getOfflineAudioDir(context)
         try {
-            if (target.canonicalPath.startsWith(cacheDir.canonicalPath) && target.exists()) {
-                target.delete()
+            val cacheCanonical = cacheDir.canonicalFile
+            val targetCanonical = target.canonicalFile
+            if (targetCanonical.toPath().startsWith(cacheCanonical.toPath()) &&
+                targetCanonical != cacheCanonical &&
+                targetCanonical.exists()
+            ) {
+                targetCanonical.delete()
             }
         } catch (_: Exception) {
         }
