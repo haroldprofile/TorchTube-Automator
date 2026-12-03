@@ -98,8 +98,8 @@
     <string name="remote_volume_label">Remote Volume</string>
     <string name="btn_torch_on">Torch ON</string>
     <string name="btn_torch_off">Torch OFF</string>
-    <string name="btn_vol_down">Vol -</string>
-    <string name="btn_vol_up">Vol +</string>
+    <string name="btn_vol_down">&#8722;</string>
+    <string name="btn_vol_up">+</string>
     <string name="remote_sched_label">Remote Start &amp; Stop Schedule Sync</string>
     <string name="remote_start_time_label">Start Time</string>
     <string name="remote_stop_time_label">Stop Time</string>
@@ -108,7 +108,12 @@
     <string name="section_about_title">About</string>
     <string name="about_developer">Developed by Harold Trinidad</string>
     <string name="about_description">Automates synchronized flashlight and YouTube or local playlist playback via exact schedules, voice commands, 3-clap detection, and Wi-Fi/Bluetooth remote control.</string>
-    <string name="btn_check_updates">Check for Updates</string>
+    <string name="btn_check_updates">Check Updates</string>
+    <string name="btn_share_app">Share App</string>
+    <string name="share_dialog_title">Share TorchTube Automator</string>
+    <string name="share_dialog_subtitle">Scan this QR code on another Android phone to download the latest APK directly.</string>
+    <string name="btn_copy_link">Copy Link</string>
+    <string name="btn_share_link">Share Link</string>
     <string name="update_available_title">Update Available (%1$s)</string>
     <string name="btn_update_now">Update Now</string>
     <string name="btn_later">Later</string>

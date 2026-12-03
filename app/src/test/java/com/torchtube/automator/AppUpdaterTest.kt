@@ -68,4 +68,13 @@ class AppUpdaterTest {
         assertNull(parsed?.apkDownloadUrl)
         assertNull(AppUpdater.parseReleaseJson("{}"))
     }
+
+    @Test
+    fun directApkDownloadUrlPointsToStableLatestReleaseAsset() {
+        assertTrue(
+            AppUpdater.DIRECT_APK_DOWNLOAD_URL.endsWith(
+                "/releases/latest/download/TorchTubeAutomator-latest.apk"
+            )
+        )
+    }
 }

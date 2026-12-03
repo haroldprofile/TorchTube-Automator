@@ -11,8 +11,8 @@ android {
         applicationId = "com.torchtube.automator"
         minSdk = 26
         targetSdk = 33
-        versionCode = 11
-        versionName = "2.4.2"
+        versionCode = 12
+        versionName = "2.4.3"
     }
 
     val keystorePath = System.getenv("KEYSTORE_FILE")

@@ -29,6 +29,8 @@ object AppUpdater {
     const val GITHUB_REPO = "TorchTube-Automator"
     const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
+    const val DIRECT_APK_DOWNLOAD_URL =
+        "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest/download/TorchTubeAutomator-latest.apk"
     const val AUTO_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
 
     private val httpClient: OkHttpClient by lazy {

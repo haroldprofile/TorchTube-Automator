@@ -11,6 +11,8 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -33,6 +35,7 @@ import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -1438,10 +1441,49 @@ class MainActivity : AppCompatActivity() {
         binding.btnCheckUpdates.setOnClickListener {
             checkForUpdates(manual = true)
         }
+        binding.btnShareApp.setOnClickListener {
+            showShareAppDialog()
+        }
         val now = System.currentTimeMillis()
         if (now - prefs.lastUpdateCheckMs >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
             checkForUpdates(manual = false)
         }
+    }
+
+    private fun showShareAppDialog() {
+        val shareUrl = AppUpdater.DIRECT_APK_DOWNLOAD_URL
+        val dialogView = layoutInflater.inflate(R.layout.dialog_share_app, null)
+        val ivQr = dialogView.findViewById<ImageView>(R.id.ivShareQr)
+        val tvUrl = dialogView.findViewById<TextView>(R.id.tvShareUrl)
+        val btnCopy = dialogView.findViewById<MaterialButton>(R.id.btnShareCopyLink)
+        val btnSend = dialogView.findViewById<MaterialButton>(R.id.btnShareSendLink)
+
+        tvUrl.text = shareUrl
+        try {
+            ivQr.setImageBitmap(BarcodeEncoder().encodeBitmap(shareUrl, BarcodeFormat.QR_CODE, 560, 560))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not generate Share QR code", Toast.LENGTH_SHORT).show()
+        }
+
+        btnCopy.setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("TorchTube APK Download", shareUrl))
+            Toast.makeText(this, "Download link copied", Toast.LENGTH_SHORT).show()
+        }
+
+        btnSend.setOnClickListener {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "TorchTube Automator APK")
+                putExtra(Intent.EXTRA_TEXT, "Download TorchTube Automator:\n$shareUrl")
+            }
+            startActivity(Intent.createChooser(sendIntent, getString(R.string.share_dialog_title)))
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun checkForUpdates(manual: Boolean) {

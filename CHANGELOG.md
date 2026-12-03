@@ -2,6 +2,14 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.4.3] - 2026-12-03
+### Added
+- **Share App QR Code Modal (`dialog_share_app.xml`):** Added a **Share App** button in the **About** card beside **Check Updates** that generates a scannable QR code pointing to the direct latest-APK download URL (`TorchTubeAutomator-latest.apk`), plus **Copy Link** and Android **Share Link** buttons.
+- **Stable Latest APK Release Asset (`.github/workflows/release.yml`):** Every GitHub Release now also attaches `TorchTubeAutomator-latest.apk` so scanned QR codes and shared download links always point to the newest version automatically.
+
+### Changed
+- **Remote Control Volume Symbols:** Simplified the 3D remote volume buttons from `Vol -` / `Vol +` to bold `−` and `+` symbols.
+
 ## [2.4.2] - 2026-12-03
 ### Added
 - **Animated Update Modal (`dialog_updating.xml`):** Downloading an app update now presents a live animated modal featuring a rotating gradient orbit halo, radiating telemetry pulse rings, floating TorchTube badge, live percentage progress bar, and a celebratory spring bounce before launching the Android installer.
