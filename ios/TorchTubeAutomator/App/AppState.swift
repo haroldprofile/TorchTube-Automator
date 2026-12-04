@@ -138,10 +138,27 @@ public final class AppState: NSObject, ObservableObject {
     @Published public var remoteVolumePercent: Int = 70
     @Published public var selectedRemoteBleId: UUID?
 
+    private final class AtomicCancelFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+
+        var isCancelled: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+
+        func set(_ newValue: Bool) {
+            lock.lock()
+            value = newValue
+            lock.unlock()
+        }
+    }
+
     private var clapDetector: ClapDetector?
     private var voiceListener: VoiceListener?
     private var cacheTask: Task<Void, Never>?
-    private var cacheCancelledFlag = false
+    private var activeCacheCancelFlag: AtomicCancelFlag?
     private var ipaDownloadTask: Task<Void, Never>?
     private var pendingSignInRetryUrl: String = ""
     private var toastDismissTask: Task<Void, Never>?
@@ -769,8 +786,10 @@ public final class AppState: NSObject, ObservableObject {
         }
 
         prefs.youtubeUrl = rawUrl
+        activeCacheCancelFlag?.set(true)
         cacheTask?.cancel()
-        cacheCancelledFlag = false
+        let cancelFlag = AtomicCancelFlag()
+        activeCacheCancelFlag = cancelFlag
         cacheUiState = CacheDownloadReducer.onStart(platform: platform)
 
         cacheTask = Task { [weak self] in
@@ -807,7 +826,7 @@ public final class AppState: NSObject, ObservableObject {
                     }
 
                     for (idx, videoUrl) in urls.enumerated() {
-                        if self.cacheCancelledFlag || Task.isCancelled { break }
+                        if cancelFlag.isCancelled || Task.isCancelled { break }
                         do {
                             self.cacheUiState = CacheDownloadReducer.onResolvingItem(
                                 currentIndex: idx,
@@ -818,7 +837,7 @@ public final class AppState: NSObject, ObservableObject {
                                 for: videoUrl,
                                 allowHLS: false
                             )
-                            if self.cacheCancelledFlag || Task.isCancelled { break }
+                            if cancelFlag.isCancelled || Task.isCancelled { break }
 
                             self.cacheUiState = CacheDownloadReducer.onDownloading(
                                 title: extracted.title,
@@ -827,7 +846,7 @@ public final class AppState: NSObject, ObservableObject {
                             )
                             let track = try await YouTubeAudioExtractor.cacheTrackOffline(
                                 extracted: extracted,
-                                isCancelled: { [weak self] in self?.cacheCancelledFlag ?? true }
+                                isCancelled: { cancelFlag.isCancelled }
                             )
                             if self.appendTrackIfNew(track) {
                                 addedCount += 1
@@ -839,13 +858,13 @@ public final class AppState: NSObject, ObservableObject {
                         } catch YouTubeExtractorError.cancelled {
                             break
                         } catch {
-                            if self.cacheCancelledFlag || Task.isCancelled { break }
+                            if cancelFlag.isCancelled || Task.isCancelled { break }
                             failedCount += 1
                             if firstError == nil { firstError = error }
                         }
                     }
 
-                    if !self.cacheCancelledFlag && !Task.isCancelled &&
+                    if !cancelFlag.isCancelled && !Task.isCancelled &&
                         addedCount == 0 && existingCount == 0 && failedCount > 0 {
                         throw (firstError ?? YouTubeExtractorError.videoUnavailable("No tracks cached"))
                     }
@@ -853,9 +872,9 @@ public final class AppState: NSObject, ObservableObject {
                     let extracted = try await SocialMediaExtractor.resolveMedia(
                         rawUrl: rawUrl,
                         platform: platform,
-                        isCancelled: { [weak self] in self?.cacheCancelledFlag ?? true }
+                        isCancelled: { cancelFlag.isCancelled }
                     )
-                    if self.cacheCancelledFlag || Task.isCancelled {
+                    if cancelFlag.isCancelled || Task.isCancelled {
                         throw CancellationError()
                     }
                     self.cacheUiState = CacheDownloadReducer.onDownloading(
@@ -865,7 +884,7 @@ public final class AppState: NSObject, ObservableObject {
                     )
                     let track = try await SocialMediaExtractor.cacheSocialMediaOffline(
                         extracted: extracted,
-                        isCancelled: { [weak self] in self?.cacheCancelledFlag ?? true }
+                        isCancelled: { cancelFlag.isCancelled }
                     )
                     if self.appendTrackIfNew(track) {
                         addedCount += 1
@@ -874,7 +893,7 @@ public final class AppState: NSObject, ObservableObject {
                     }
                 }
 
-                if self.cacheCancelledFlag || Task.isCancelled {
+                if cancelFlag.isCancelled || Task.isCancelled {
                     self.cacheUiState = CacheDownloadReducer.onCancelled(addedCount: addedCount)
                 } else {
                     self.cacheUiState = CacheDownloadReducer.onCompleted(
@@ -891,7 +910,7 @@ public final class AppState: NSObject, ObservableObject {
             } catch SocialMediaExtractorError.cancelled {
                 self.cacheUiState = CacheDownloadReducer.onCancelled(addedCount: addedCount)
             } catch let socialErr as SocialMediaExtractorError {
-                if self.cacheCancelledFlag || Task.isCancelled {
+                if cancelFlag.isCancelled || Task.isCancelled {
                     self.cacheUiState = CacheDownloadReducer.onCancelled(addedCount: addedCount)
                 } else if case let .signInRequired(signInPlatform, message) = socialErr {
                     self.cacheUiState = CacheDownloadReducer.onFailed(
@@ -905,7 +924,7 @@ public final class AppState: NSObject, ObservableObject {
                     )
                 }
             } catch {
-                if self.cacheCancelledFlag || Task.isCancelled {
+                if cancelFlag.isCancelled || Task.isCancelled {
                     self.cacheUiState = CacheDownloadReducer.onCancelled(addedCount: addedCount)
                 } else {
                     self.cacheUiState = CacheDownloadReducer.onFailed(
@@ -917,7 +936,7 @@ public final class AppState: NSObject, ObservableObject {
     }
 
     public func cancelOfflineCache() {
-        cacheCancelledFlag = true
+        activeCacheCancelFlag?.set(true)
         cacheTask?.cancel()
         cacheUiState = CacheDownloadReducer.onCancelling()
     }
