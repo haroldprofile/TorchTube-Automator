@@ -129,6 +129,6 @@ final class UrlValidatorTests: XCTestCase {
         XCTAssertTrue(UrlValidator.isValidMediaUrl("https://www.facebook.com/share/p/xyz789/"))
         XCTAssertFalse(UrlValidator.isValidMediaUrl("https://www.facebook.com/SomePage/videos"))
         XCTAssertFalse(UrlValidator.isValidMediaUrl("https://fb.watch/"))
-        XCTAssertNull(UrlValidator.detectPlatform("https://evil-tiktok.com/@user/video/123"))
+        XCTAssertNil(UrlValidator.detectPlatform("https://evil-tiktok.com/@user/video/123"))
     }
 }
