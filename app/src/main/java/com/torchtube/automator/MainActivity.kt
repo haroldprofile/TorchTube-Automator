@@ -87,6 +87,33 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var cancelCaching = false
 
+    private var cacheUiState: CacheDownloadUiState = CacheDownloadReducer.initial()
+    private var pendingSignInRetryUrl: String = ""
+
+    private val inAppWebLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val data = result.data
+            val retryCache = data?.getBooleanExtra(InAppWebActivity.EXTRA_RETRY_CACHE, false) == true
+            val platformName = data?.getStringExtra(InAppWebActivity.EXTRA_PLATFORM).orEmpty()
+            val platform = MediaPlatform.entries.firstOrNull { it.name == platformName }
+            val retryUrl = pendingSignInRetryUrl.ifBlank {
+                binding.etYoutubeUrl.text?.toString().orEmpty().trim()
+            }
+            pendingSignInRetryUrl = ""
+            if (retryCache && platform != null && MediaPlaybackRouter.supportsOfflineCache(platform) &&
+                UrlValidator.isValidMediaUrl(retryUrl)
+            ) {
+                startCachingMediaOffline(retryUrl, platform)
+            } else {
+                Toast.makeText(this, "In-app session updated.", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            pendingSignInRetryUrl = ""
+        }
+    }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
@@ -125,7 +152,13 @@ class MainActivity : AppCompatActivity() {
             }
             val uriStr = uri.toString()
             if (uriStr !in existingUris) {
-                existing.add(AudioTrack(uri = uriStr, name = resolveDisplayName(uri)))
+                existing.add(
+                    AudioTrack(
+                        uri = uriStr,
+                        name = resolveDisplayName(uri),
+                        source = PlaylistSource.LOCAL.name
+                    )
+                )
                 existingUris.add(uriStr)
             }
         }
@@ -448,21 +481,46 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnCancelCache.setOnClickListener {
             cancelCaching = true
-            binding.tvCacheProgress.text = "Cancelling download..."
+            applyCacheDownloadState(CacheDownloadReducer.onCancelling())
+        }
+
+        binding.btnCacheSignIn.setOnClickListener {
+            val platform = cacheUiState.signInPlatform
+                ?: UrlValidator.detectPlatform(binding.etYoutubeUrl.text?.toString().orEmpty().trim())
+                ?: return@setOnClickListener
+            pendingSignInRetryUrl = binding.etYoutubeUrl.text?.toString().orEmpty().trim()
+            inAppWebLauncher.launch(
+                InAppWebActivity.createSignInIntent(
+                    context = this,
+                    platform = platform,
+                    retryCache = true
+                )
+            )
         }
 
         binding.btnCacheYoutubeOffline.setOnClickListener {
             val url = binding.etYoutubeUrl.text?.toString().orEmpty().trim()
-            if (!UrlValidator.isValidYouTubeUrl(url)) {
-                Toast.makeText(
-                    this,
-                    "Offline caching supports YouTube video and playlist links.",
-                    Toast.LENGTH_SHORT
-                ).show()
-                return@setOnClickListener
+            val platform = UrlValidator.detectPlatform(url)
+            when {
+                platform == null -> {
+                    Toast.makeText(
+                        this,
+                        "Enter a valid YouTube, TikTok, Dailymotion, or Facebook link.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                !MediaPlaybackRouter.supportsOfflineCache(platform) -> {
+                    Toast.makeText(
+                        this,
+                        "Spotify links cannot be cached offline (DRM). Use Test Link to open Spotify.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                else -> {
+                    prefs.youtubeUrl = url
+                    startCachingMediaOffline(url, platform)
+                }
             }
-            prefs.youtubeUrl = url
-            startCachingYouTubeOffline(url)
         }
 
         binding.btnTestLink.setOnClickListener {
@@ -474,13 +532,94 @@ class MainActivity : AppCompatActivity() {
             prefs.youtubeUrl = url
             RoutineExecutor.launchMediaUrl(this, url)
         }
+
+        binding.btnSocialSignIn.setOnClickListener {
+            val currentUrl = binding.etYoutubeUrl.text?.toString().orEmpty().trim()
+            val detected = UrlValidator.detectPlatform(currentUrl)
+            if (detected != null && MediaPlaybackRouter.supportsInAppSignIn(detected)) {
+                pendingSignInRetryUrl = currentUrl
+                inAppWebLauncher.launch(
+                    InAppWebActivity.createSignInIntent(
+                        context = this,
+                        platform = detected,
+                        retryCache = false
+                    )
+                )
+            } else {
+                showSocialSignInChooser(currentUrl)
+            }
+        }
+
+        binding.btnPlayInApp.setOnClickListener {
+            val url = binding.etYoutubeUrl.text?.toString().orEmpty().trim()
+            val platform = UrlValidator.detectPlatform(url)
+            if (platform == null) {
+                binding.tilYoutubeUrl.error = getString(R.string.youtube_url_error)
+                return@setOnClickListener
+            }
+            prefs.youtubeUrl = url
+            if (platform == MediaPlatform.SPOTIFY) {
+                Toast.makeText(
+                    this,
+                    "Spotify playback opens via the Spotify app.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                RoutineExecutor.launchMediaUrl(this, url)
+            } else {
+                RoutineExecutor.launchInAppWebPlayback(this, platform, url)
+            }
+        }
     }
 
-    private fun startCachingYouTubeOffline(url: String) {
+    private fun showSocialSignInChooser(currentUrl: String) {
+        val platforms = arrayOf(
+            MediaPlatform.TIKTOK,
+            MediaPlatform.DAILYMOTION,
+            MediaPlatform.FACEBOOK
+        )
+        val labels = platforms.map { it.displayName }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.btn_social_signin)
+            .setItems(labels) { _, which ->
+                val chosen = platforms[which]
+                pendingSignInRetryUrl = currentUrl
+                inAppWebLauncher.launch(
+                    InAppWebActivity.createSignInIntent(
+                        context = this,
+                        platform = chosen,
+                        retryCache = false
+                    )
+                )
+            }
+            .setNegativeButton(R.string.btn_close, null)
+            .show()
+    }
+
+    private fun applyCacheDownloadState(state: CacheDownloadUiState) {
+        if (isFinishing || isDestroyed) return
+        cacheUiState = state
+        binding.rowCacheProgress.visibility = if (state.showRow) View.VISIBLE else View.GONE
+        if (state.isAnimating) {
+            binding.progressCacheInline.isIndeterminate = true
+            binding.progressCacheInline.visibility = View.VISIBLE
+            binding.progressCacheInline.show()
+        } else {
+            if (binding.progressCacheInline.visibility == View.VISIBLE) {
+                binding.progressCacheInline.hide()
+            }
+            binding.progressCacheInline.visibility = View.GONE
+        }
+        binding.tvCacheProgress.text = state.statusText
+        binding.btnCancelCache.visibility = if (state.showCancelButton) View.VISIBLE else View.GONE
+        binding.btnCancelCache.isEnabled = state.showCancelButton
+        binding.btnCacheSignIn.visibility =
+            if (state.requiresSignIn && state.signInPlatform != null) View.VISIBLE else View.GONE
+        binding.btnCacheYoutubeOffline.isEnabled = state.isStartButtonEnabled
+    }
+
+    private fun startCachingMediaOffline(url: String, platform: MediaPlatform) {
         cancelCaching = false
-        binding.btnCacheYoutubeOffline.isEnabled = false
-        binding.rowCacheProgress.visibility = View.VISIBLE
-        binding.tvCacheProgress.text = "Resolving YouTube audio..."
+        applyCacheDownloadState(CacheDownloadReducer.onStart(platform))
 
         Thread({
             var addedCount = 0
@@ -488,88 +627,154 @@ class MainActivity : AppCompatActivity() {
             var failedCount = 0
             var firstError: Exception? = null
             try {
-                val urls = if (YouTubeAudioExtractor.isYouTubePlaylistUrl(url)) {
-                    try {
-                        YouTubeAudioExtractor.resolvePlaylistVideoUrls(url)
-                            .ifEmpty {
-                                if (YouTubeAudioExtractor.hasWatchVideoId(url)) listOf(url) else emptyList()
+                if (platform == MediaPlatform.YOUTUBE) {
+                    val urls = if (YouTubeAudioExtractor.isYouTubePlaylistUrl(url)) {
+                        try {
+                            YouTubeAudioExtractor.resolvePlaylistVideoUrls(url)
+                                .ifEmpty {
+                                    if (YouTubeAudioExtractor.hasWatchVideoId(url)) listOf(url) else emptyList()
+                                }
+                        } catch (e: Exception) {
+                            if (YouTubeAudioExtractor.hasWatchVideoId(url)) {
+                                listOf(url)
+                            } else {
+                                throw e
                             }
-                    } catch (e: Exception) {
-                        if (YouTubeAudioExtractor.hasWatchVideoId(url)) {
-                            listOf(url)
-                        } else {
-                            throw e
+                        }
+                    } else {
+                        listOf(url)
+                    }
+                    if (urls.isEmpty()) {
+                        throw IllegalStateException("No tracks found in link")
+                    }
+
+                    for ((idx, videoUrl) in urls.withIndex()) {
+                        if (cancelCaching) break
+                        try {
+                            runOnUiThread {
+                                if (!cancelCaching) {
+                                    applyCacheDownloadState(
+                                        CacheDownloadReducer.onResolvingItem(idx, urls.size, platform)
+                                    )
+                                }
+                            }
+                            val resolved = YouTubeAudioExtractor.resolveAudioTrack(videoUrl)
+                            if (cancelCaching) break
+                            runOnUiThread {
+                                if (!cancelCaching) {
+                                    applyCacheDownloadState(
+                                        CacheDownloadReducer.onDownloading(resolved.title, idx, urls.size)
+                                    )
+                                }
+                            }
+                            val track = YouTubeAudioExtractor.cacheTrackToOffline(
+                                context = this,
+                                resolved = resolved,
+                                isCancelled = { cancelCaching }
+                            )
+                            val currentList = prefs.localPlaylist.toMutableList()
+                            if (currentList.none { it.uri == track.uri }) {
+                                currentList.add(track)
+                                prefs.localPlaylist = currentList
+                                RoutineExecutor.invalidatePlaylist()
+                                addedCount++
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) {
+                                        renderPlaylist()
+                                        syncHeroAndNowPlaying()
+                                    }
+                                }
+                            } else {
+                                existingCount++
+                            }
+                        } catch (_: java.util.concurrent.CancellationException) {
+                            break
+                        } catch (e: Exception) {
+                            if (cancelCaching) break
+                            failedCount++
+                            if (firstError == null) firstError = e
                         }
                     }
-                } else {
-                    listOf(url)
-                }
-                if (urls.isEmpty()) {
-                    throw IllegalStateException("No tracks found in link")
-                }
 
-                for ((idx, videoUrl) in urls.withIndex()) {
-                    if (cancelCaching) break
-                    try {
-                        runOnUiThread {
-                            binding.tvCacheProgress.text = "Caching ${idx + 1} / ${urls.size}..."
+                    if (!cancelCaching && addedCount == 0 && existingCount == 0 && failedCount > 0) {
+                        throw (firstError ?: IllegalStateException("No tracks cached"))
+                    }
+                } else {
+                    val resolved = SocialMediaExtractor.resolveMedia(
+                        rawUrl = url,
+                        platform = platform,
+                        isCancelled = { cancelCaching }
+                    )
+                    if (cancelCaching) {
+                        throw java.util.concurrent.CancellationException("Download cancelled")
+                    }
+                    runOnUiThread {
+                        if (!cancelCaching) {
+                            applyCacheDownloadState(
+                                CacheDownloadReducer.onDownloading(resolved.title, 0, 1)
+                            )
                         }
-                        val resolved = YouTubeAudioExtractor.resolveAudioTrack(videoUrl)
-                        if (cancelCaching) break
+                    }
+                    val track = YouTubeAudioExtractor.cacheTrackToOffline(
+                        context = this,
+                        resolved = resolved,
+                        isCancelled = { cancelCaching }
+                    )
+                    val currentList = prefs.localPlaylist.toMutableList()
+                    if (currentList.none { it.uri == track.uri }) {
+                        currentList.add(track)
+                        prefs.localPlaylist = currentList
+                        RoutineExecutor.invalidatePlaylist()
+                        addedCount++
                         runOnUiThread {
-                            binding.tvCacheProgress.text = "Downloading ${idx + 1}/${urls.size}: ${resolved.title}"
-                        }
-                        val track = YouTubeAudioExtractor.cacheTrackToOffline(
-                            context = this,
-                            resolved = resolved,
-                            isCancelled = { cancelCaching }
-                        )
-                        val currentList = prefs.localPlaylist.toMutableList()
-                        if (currentList.none { it.uri == track.uri }) {
-                            currentList.add(track)
-                            prefs.localPlaylist = currentList
-                            RoutineExecutor.invalidatePlaylist()
-                            addedCount++
-                            runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
                                 renderPlaylist()
                                 syncHeroAndNowPlaying()
                             }
-                        } else {
-                            existingCount++
                         }
-                    } catch (_: java.util.concurrent.CancellationException) {
-                        break
-                    } catch (e: Exception) {
-                        if (cancelCaching) break
-                        failedCount++
-                        if (firstError == null) firstError = e
+                    } else {
+                        existingCount++
                     }
-                }
-
-                if (!cancelCaching && addedCount == 0 && existingCount == 0 && failedCount > 0) {
-                    throw (firstError ?: IllegalStateException("No tracks cached"))
                 }
 
                 runOnUiThread {
-                    val status = when {
-                        cancelCaching -> "Cancelled ($addedCount cached)."
-                        failedCount > 0 ->
-                            "Cached $addedCount track(s) ($failedCount failed: ${firstError?.message ?: "error"})."
-                        else -> "Cached $addedCount track(s) to Local Playlist."
+                    val nextState = if (cancelCaching) {
+                        CacheDownloadReducer.onCancelled(addedCount)
+                    } else {
+                        CacheDownloadReducer.onCompleted(
+                            addedCount = addedCount,
+                            existingCount = existingCount,
+                            failedCount = failedCount,
+                            firstErrorMessage = firstError?.message
+                        )
                     }
-                    binding.tvCacheProgress.text = status
+                    applyCacheDownloadState(nextState)
+                }
+            } catch (_: java.util.concurrent.CancellationException) {
+                runOnUiThread {
+                    applyCacheDownloadState(CacheDownloadReducer.onCancelled(addedCount))
+                }
+            } catch (e: SignInRequiredException) {
+                runOnUiThread {
+                    val nextState = if (cancelCaching) {
+                        CacheDownloadReducer.onCancelled(addedCount)
+                    } else {
+                        CacheDownloadReducer.onFailed(
+                            message = e.message,
+                            requiresSignIn = true,
+                            signInPlatform = e.platform
+                        )
+                    }
+                    applyCacheDownloadState(nextState)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    binding.tvCacheProgress.text = if (cancelCaching) {
-                        "Cancelled ($addedCount cached)."
+                    val nextState = if (cancelCaching) {
+                        CacheDownloadReducer.onCancelled(addedCount)
                     } else {
-                        "Cache failed: ${e.message ?: "error"}"
+                        CacheDownloadReducer.onFailed(e.message ?: "error")
                     }
-                }
-            } finally {
-                runOnUiThread {
-                    binding.btnCacheYoutubeOffline.isEnabled = true
+                    applyCacheDownloadState(nextState)
                 }
             }
         }, "TorchTube-CacheOffline").start()
@@ -659,7 +864,11 @@ class MainActivity : AppCompatActivity() {
         val textColor = resolveThemeColor(com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
         val removeColor = resolveThemeColor(com.google.android.material.R.attr.colorSecondary, Color.RED)
 
+        val iconSizePx = (20 * resources.displayMetrics.density).toInt()
+        val iconMarginPx = (10 * resources.displayMetrics.density).toInt()
+
         tracks.forEachIndexed { index, track ->
+            val resolvedSource = PlaylistSourceResolver.resolve(track)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -672,6 +881,15 @@ class MainActivity : AppCompatActivity() {
                     bottomMargin = 10
                 }
                 layoutParams = lp
+            }
+
+            val sourceIcon = ImageView(this).apply {
+                setImageResource(sourceIconRes(resolvedSource))
+                contentDescription = resolvedSource.name
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(iconSizePx, iconSizePx).apply {
+                    marginEnd = iconMarginPx
+                }
             }
 
             val label = TextView(this).apply {
@@ -705,10 +923,20 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            row.addView(sourceIcon)
             row.addView(label)
             row.addView(removeBtn)
             binding.playlistContainer.addView(row)
         }
+    }
+
+    private fun sourceIconRes(source: PlaylistSource): Int = when (source) {
+        PlaylistSource.YOUTUBE -> R.drawable.ic_source_youtube
+        PlaylistSource.SPOTIFY -> R.drawable.ic_source_spotify
+        PlaylistSource.TIKTOK -> R.drawable.ic_source_tiktok
+        PlaylistSource.DAILYMOTION -> R.drawable.ic_source_dailymotion
+        PlaylistSource.FACEBOOK -> R.drawable.ic_source_facebook
+        PlaylistSource.LOCAL -> R.drawable.ic_source_local
     }
 
     private fun resolveDisplayName(uri: Uri): String {

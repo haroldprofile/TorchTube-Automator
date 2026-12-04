@@ -22,13 +22,22 @@
     <string name="exact_alarm_desc">Ensures Start &amp; Stop triggers fire at the exact minute</string>
     <string name="btn_enable">Enable</string>
 
-    <string name="section_youtube_title">YouTube / Spotify Target</string>
-    <string name="youtube_url_hint">YouTube or Spotify track / playlist URL</string>
-    <string name="youtube_url_error">Enter a valid YouTube or Spotify URL</string>
+    <string name="section_youtube_title">Media Target (YouTube / Spotify / Social)</string>
+    <string name="youtube_url_hint">YouTube, Spotify, TikTok, Dailymotion, or Facebook URL</string>
+    <string name="youtube_url_error">Enter a valid YouTube, Spotify, TikTok, Dailymotion, or Facebook URL</string>
     <string name="btn_test_link">Test Link</string>
     <string name="btn_cache_offline">Cache Offline</string>
     <string name="btn_cancel_cache">Cancel</string>
-    <string name="youtube_audio_only_label">Play YouTube as background audio (works while locked)</string>
+    <string name="btn_sign_in">Sign In</string>
+    <string name="btn_social_signin">In-App Sign In</string>
+    <string name="btn_play_in_app">Play In-App</string>
+    <string name="btn_close">Close</string>
+    <string name="btn_done">Done</string>
+    <string name="btn_clear_session">Clear Session</string>
+    <string name="in_app_web_title_signin">%1$s Sign In</string>
+    <string name="in_app_web_title_playback">%1$s In-App Player</string>
+    <string name="in_app_signin_hint">Sign in to your account, then tap Done to return and retry playback or caching.</string>
+    <string name="youtube_audio_only_label">Play media as background audio (works while locked)</string>
 
     <string name="section_local_music_title">Local Music Playlist</string>
     <string name="playlist_empty">No tracks in playlist yet. Tap Add Tracks to build one.</string>

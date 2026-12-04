@@ -138,12 +138,17 @@ object RoutineExecutor {
         }
 
         val url = prefs.youtubeUrl
-        if (prefs.youtubeAudioOnlyMode && UrlValidator.isValidYouTubeUrl(url)) {
-            playYouTubeAudioOnly(appContext, url)
+        val platform = UrlValidator.detectPlatform(url)
+        if (prefs.youtubeAudioOnlyMode && platform != null && platform != MediaPlatform.SPOTIFY) {
+            if (platform == MediaPlatform.YOUTUBE) {
+                playYouTubeAudioOnly(appContext, url)
+            } else {
+                playSocialMediaAudioOnly(appContext, url, platform)
+            }
             return
         }
 
-        if (UrlValidator.isValidMediaUrl(url)) {
+        if (platform != null) {
             val wakeIntent = Intent(appContext, WakeAndLaunchActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -340,11 +345,97 @@ object RoutineExecutor {
         }
     }
 
-    fun launchMediaUrl(context: Context, url: String): Boolean {
-        return if (UrlValidator.isSpotifyUrl(url)) {
-            launchSpotify(context, url)
-        } else {
-            launchYouTube(context, url)
+    fun launchMediaUrl(
+        context: Context,
+        url: String,
+        forceInAppWeb: Boolean = false
+    ): Boolean {
+        val normalized = UrlValidator.normalizeShareUrl(url)
+        val platform = UrlValidator.detectPlatform(normalized) ?: return false
+        val hasSession = SocialMediaExtractor.hasSessionCookie(normalized)
+        val route = MediaPlaybackRouter.planRoute(
+            rawUrl = normalized,
+            audioOnlyMode = false,
+            hasSessionCookie = hasSession,
+            isPackageInstalled = { pkg -> isPackageInstalled(context, pkg) }
+        ) ?: return false
+
+        if ((forceInAppWeb || route.routeType == PlaybackRouteType.IN_APP_WEB_VIEW) &&
+            platform != MediaPlatform.SPOTIFY
+        ) {
+            return launchInAppWebPlayback(context, platform, normalized)
+        }
+
+        return when (platform) {
+            MediaPlatform.SPOTIFY -> launchSpotify(context, normalized)
+            MediaPlatform.YOUTUBE -> launchYouTube(context, normalized)
+            MediaPlatform.TIKTOK,
+            MediaPlatform.DAILYMOTION,
+            MediaPlatform.FACEBOOK -> launchSocialExternalOrWeb(context, platform, normalized, route.targetPackages)
+        }
+    }
+
+    fun launchInAppWebPlayback(
+        context: Context,
+        platform: MediaPlatform,
+        url: String
+    ): Boolean {
+        return try {
+            val intent = InAppWebActivity.createPlaybackIntent(
+                context = context,
+                platform = platform,
+                url = UrlValidator.normalizeShareUrl(url),
+                allowLockscreen = true
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            nowPlayingTitle = "${platform.displayName} In-App"
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed starting InAppWebActivity playback for $url", e)
+            launchBrowserFallback(context, url)
+        }
+    }
+
+    private fun launchSocialExternalOrWeb(
+        context: Context,
+        platform: MediaPlatform,
+        url: String,
+        targetPackages: List<String>
+    ): Boolean {
+        val uri = Uri.parse(url.trim())
+        for (pkg in targetPackages) {
+            if (!isPackageInstalled(context, pkg)) continue
+            val appIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage(pkg)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TASK
+                )
+            }
+            try {
+                context.startActivity(appIntent)
+                nowPlayingTitle = platform.displayName
+                return true
+            } catch (e: Exception) {
+                Log.w(TAG, "External app $pkg failed for $platform; trying next", e)
+            }
+        }
+        return launchInAppWebPlayback(context, platform, url)
+    }
+
+    private fun launchBrowserFallback(context: Context, url: String): Boolean {
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(browserIntent)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to open URL in browser: $url", e)
+            false
         }
     }
 
@@ -428,6 +519,49 @@ object RoutineExecutor {
             mediaPlayer = null
             nowPlayingTitle = ""
         }
+    }
+
+    fun playSocialMediaAudioOnly(context: Context, url: String, platform: MediaPlatform) {
+        val token = synchronized(this) { ++audioSessionToken }
+        nowPlayingTitle = "Loading ${platform.displayName} audio..."
+        Thread({
+            try {
+                val resolved = SocialMediaExtractor.resolveMedia(url, platform)
+                if (audioSessionToken != token) return@Thread
+                val cached = YouTubeAudioExtractor.findCachedTrackFile(context, resolved.id)
+                val source = if (cached != null) Uri.fromFile(cached).toString() else resolved.streamUrl
+                val headers = if (cached != null) emptyMap() else resolved.requestHeaders
+                val started = playAudioSource(
+                    context = context,
+                    source = source,
+                    title = resolved.title,
+                    expectedToken = token,
+                    headers = headers
+                ) {
+                    if (audioSessionToken == token) {
+                        stopLocalMediaPlayer()
+                    }
+                }
+                if (!started) {
+                    throw IOException("MediaPlayer could not play ${platform.displayName} stream.")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "${platform.displayName} audio playback failed for $url", e)
+                if (audioSessionToken != token) return@Thread
+                nowPlayingTitle = ""
+                val message = e.message?.takeIf { it.isNotBlank() }
+                    ?: "${platform.displayName} audio unavailable"
+                val prefs = Prefs(context)
+                val fallback = prefs.localPlaylist
+                if (fallback.isNotEmpty() && e !is SignInRequiredException) {
+                    showToast(context, "$message; playing local playlist.")
+                    navigator = PlaylistNavigator(fallback.size, prefs.loopPlaylist, prefs.shufflePlaylist)
+                    playCurrentPlaylistTrack(context, fallback, prefs.preferredMusicPackage)
+                } else {
+                    showToast(context, message)
+                }
+            }
+        }, "TorchTube-SocialAudio").start()
     }
 
     private fun playYouTubeAudioOnly(context: Context, url: String) {
@@ -548,6 +682,7 @@ object RoutineExecutor {
         source: String,
         title: String,
         expectedToken: Int? = null,
+        headers: Map<String, String> = emptyMap(),
         onComplete: () -> Unit
     ): Boolean {
         synchronized(this) {
@@ -574,8 +709,11 @@ object RoutineExecutor {
                     if (source.startsWith("http://", ignoreCase = true) ||
                         source.startsWith("https://", ignoreCase = true)
                     ) {
-                        val headers = mapOf("User-Agent" to YouTubeAudioExtractor.DEFAULT_USER_AGENT)
-                        setDataSource(context, Uri.parse(source), headers)
+                        val mergedHeaders = LinkedHashMap<String, String>().apply {
+                            put("User-Agent", YouTubeAudioExtractor.DEFAULT_USER_AGENT)
+                            putAll(headers)
+                        }
+                        setDataSource(context, Uri.parse(source), mergedHeaders)
                     } else {
                         setDataSource(context, Uri.parse(source))
                     }

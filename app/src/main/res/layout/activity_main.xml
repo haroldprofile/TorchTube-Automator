@@ -63,7 +63,7 @@
                     android:background="?attr/colorPrimaryContainer"
                     android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
-                    android:text="v2.4.4"
+                    android:text="v2.5.0"
                     android:textColor="?attr/colorOnPrimaryContainer"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -860,6 +860,29 @@
                         </LinearLayout>
 
                         <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnSocialSignIn"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:text="@string/btn_social_signin" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPlayInApp"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/btn_play_in_app" />
+                        </LinearLayout>
+
+                        <LinearLayout
                             android:id="@+id/rowCacheProgress"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -870,6 +893,17 @@
                             android:paddingHorizontal="10dp"
                             android:paddingVertical="6dp"
                             android:visibility="gone">
+
+                            <com.google.android.material.progressindicator.CircularProgressIndicator
+                                android:id="@+id/progressCacheInline"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
+                                android:indeterminate="true"
+                                android:visibility="gone"
+                                app:indicatorColor="?attr/colorTertiary"
+                                app:indicatorSize="18dp"
+                                app:trackThickness="2.5dp" />
 
                             <TextView
                                 android:id="@+id/tvCacheProgress"
@@ -882,12 +916,24 @@
                                 android:textSize="12sp" />
 
                             <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnCacheSignIn"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="36dp"
+                                android:minWidth="0dp"
+                                android:paddingHorizontal="8dp"
+                                android:text="@string/btn_sign_in"
+                                android:textColor="?attr/colorPrimary"
+                                android:visibility="gone" />
+
+                            <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnCancelCache"
                                 style="@style/Widget.Material3.Button.TextButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="36dp"
                                 android:text="@string/btn_cancel_cache"
-                                android:textColor="?attr/colorSecondary" />
+                                android:textColor="?attr/colorSecondary"
+                                android:visibility="gone" />
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -1290,7 +1336,7 @@
                                     android:id="@+id/tvAboutVersion"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Version 2.4.4"
+                                    android:text="Version 2.5.0"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>

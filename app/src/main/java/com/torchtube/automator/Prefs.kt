@@ -24,14 +24,40 @@ enum class AppThemeMode {
     PINK
 }
 
-data class AudioTrack(val uri: String, val name: String)
+enum class MediaPlatform(val displayName: String) {
+    YOUTUBE("YouTube"),
+    SPOTIFY("Spotify"),
+    TIKTOK("TikTok"),
+    DAILYMOTION("Dailymotion"),
+    FACEBOOK("Facebook")
+}
+
+enum class PlaylistSource {
+    YOUTUBE,
+    SPOTIFY,
+    TIKTOK,
+    DAILYMOTION,
+    FACEBOOK,
+    LOCAL
+}
+
+data class AudioTrack(
+    val uri: String,
+    val name: String,
+    val source: String = ""
+)
 
 object PlaylistSerializer {
     fun encode(tracks: List<AudioTrack>): String {
         return tracks.joinToString("\n") { track ->
             val u = URLEncoder.encode(track.uri, "UTF-8")
             val n = URLEncoder.encode(track.name, "UTF-8")
-            "$u\t$n"
+            val s = track.source.trim()
+            if (s.isEmpty()) {
+                "$u\t$n"
+            } else {
+                "$u\t$n\t${URLEncoder.encode(s, "UTF-8")}"
+            }
         }
     }
 
@@ -40,7 +66,7 @@ object PlaylistSerializer {
         return raw.lineSequence()
             .filter { it.isNotBlank() }
             .mapNotNull { line ->
-                val parts = line.split("\t", limit = 2)
+                val parts = line.split("\t", limit = 3)
                 if (parts.isEmpty() || parts[0].isBlank()) return@mapNotNull null
                 val uri = try {
                     URLDecoder.decode(parts[0], "UTF-8")
@@ -56,9 +82,40 @@ object PlaylistSerializer {
                 } else {
                     "Local Track"
                 }
-                AudioTrack(uri = uri, name = name)
+                val source = if (parts.size > 2 && parts[2].isNotBlank()) {
+                    try {
+                        URLDecoder.decode(parts[2], "UTF-8").trim()
+                    } catch (_: Exception) {
+                        parts[2].trim()
+                    }
+                } else {
+                    ""
+                }
+                AudioTrack(uri = uri, name = name, source = source)
             }
             .toList()
+    }
+}
+
+object PlaylistSourceResolver {
+    fun fromPlatform(platform: MediaPlatform): PlaylistSource = when (platform) {
+        MediaPlatform.YOUTUBE -> PlaylistSource.YOUTUBE
+        MediaPlatform.SPOTIFY -> PlaylistSource.SPOTIFY
+        MediaPlatform.TIKTOK -> PlaylistSource.TIKTOK
+        MediaPlatform.DAILYMOTION -> PlaylistSource.DAILYMOTION
+        MediaPlatform.FACEBOOK -> PlaylistSource.FACEBOOK
+    }
+
+    fun parseSourceTag(raw: String?): PlaylistSource? {
+        val normalized = raw?.trim()?.uppercase().orEmpty()
+        if (normalized.isEmpty()) return null
+        return PlaylistSource.entries.firstOrNull { it.name == normalized }
+    }
+
+    fun resolve(track: AudioTrack): PlaylistSource {
+        parseSourceTag(track.source)?.let { return it }
+        UrlValidator.detectPlatform(track.uri)?.let { return fromPlatform(it) }
+        return PlaylistSource.LOCAL
     }
 }
 
@@ -77,7 +134,100 @@ object UrlValidator {
         "spotify.link"
     )
 
-    fun isValidMediaUrl(raw: String): Boolean = isValidYouTubeUrl(raw) || isSpotifyUrl(raw)
+    private val tiktokHosts = setOf(
+        "tiktok.com",
+        "www.tiktok.com",
+        "m.tiktok.com",
+        "vm.tiktok.com",
+        "vt.tiktok.com"
+    )
+
+    private val dailymotionHosts = setOf(
+        "dailymotion.com",
+        "www.dailymotion.com",
+        "m.dailymotion.com",
+        "geo.dailymotion.com",
+        "dai.ly"
+    )
+
+    private val facebookHosts = setOf(
+        "facebook.com",
+        "www.facebook.com",
+        "m.facebook.com",
+        "mbasic.facebook.com",
+        "web.facebook.com",
+        "touch.facebook.com",
+        "fb.watch",
+        "www.fb.watch"
+    )
+
+    private val trackingParams = setOf(
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "utm_term",
+        "utm_content",
+        "fbclid",
+        "tt_from",
+        "sender_device",
+        "is_from_webapp",
+        "is_copy_url",
+        "_r",
+        "si",
+        "mibextid"
+    )
+
+    fun detectPlatform(raw: String): MediaPlatform? {
+        return when {
+            isValidYouTubeUrl(raw) -> MediaPlatform.YOUTUBE
+            isSpotifyUrl(raw) -> MediaPlatform.SPOTIFY
+            isTikTokUrl(raw) -> MediaPlatform.TIKTOK
+            isDailymotionUrl(raw) -> MediaPlatform.DAILYMOTION
+            isFacebookUrl(raw) -> MediaPlatform.FACEBOOK
+            else -> null
+        }
+    }
+
+    fun isValidMediaUrl(raw: String): Boolean = detectPlatform(raw) != null
+
+    fun normalizeShareUrl(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.lowercase().startsWith("spotify:")) {
+            return trimmed
+        }
+        val uri = try {
+            URI(trimmed)
+        } catch (_: Exception) {
+            return trimmed
+        }
+        val scheme = uri.scheme?.lowercase() ?: return trimmed
+        if (scheme != "http" && scheme != "https") return trimmed
+        val rawQuery = uri.rawQuery
+        if (rawQuery.isNullOrBlank()) return trimmed
+
+        val keptPairs = rawQuery.split("&").filter { pair ->
+            if (pair.isBlank()) return@filter false
+            val key = pair.substringBefore('=').lowercase()
+            key !in trackingParams
+        }
+        val rebuiltQuery = keptPairs.joinToString("&").ifEmpty { null }
+        val authority = uri.rawAuthority
+        if (authority.isNullOrBlank()) return trimmed
+        return buildString {
+            append(uri.scheme)
+            append("://")
+            append(authority)
+            append(uri.rawPath.orEmpty())
+            if (!rebuiltQuery.isNullOrEmpty()) {
+                append('?')
+                append(rebuiltQuery)
+            }
+            if (uri.rawFragment != null) {
+                append('#')
+                append(uri.rawFragment)
+            }
+        }
+    }
 
     fun isSpotifyUrl(raw: String): Boolean {
         val trimmed = raw.trim()
@@ -87,28 +237,14 @@ object UrlValidator {
             val segments = rest.split(":")
             return segments.size >= 2 && segments[0].isNotBlank() && segments[1].isNotBlank()
         }
-        val uri = try {
-            URI(trimmed)
-        } catch (_: Exception) {
-            return false
-        }
-        val scheme = uri.scheme?.lowercase() ?: return false
-        if (scheme != "http" && scheme != "https") return false
+        val uri = parseHttpUri(trimmed) ?: return false
         val host = uri.host?.lowercase() ?: return false
         if (host !in spotifyHosts) return false
         return uri.path.orEmpty().trim('/').isNotEmpty()
     }
 
     fun isValidYouTubeUrl(raw: String): Boolean {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return false
-        val uri = try {
-            URI(trimmed)
-        } catch (_: Exception) {
-            return false
-        }
-        val scheme = uri.scheme?.lowercase() ?: return false
-        if (scheme != "http" && scheme != "https") return false
+        val uri = parseHttpUri(raw) ?: return false
         val host = uri.host?.lowercase() ?: return false
         if (host !in allowedHosts) return false
 
@@ -117,11 +253,128 @@ object UrlValidator {
         return when (host) {
             "youtu.be" -> path.trim('/').isNotEmpty()
             else -> {
-                val hasWatchId = query.split("&").any { it.startsWith("v=") && it.length > 2 }
+                val hasWatchId = hasNonBlankQueryParam(query, "v")
                 val hasPlaylistId = query.split("&").any { it.startsWith("list=") && it.length > 5 }
                 val hasPathTarget = path.trim('/').isNotEmpty() && path != "/"
                 hasWatchId || hasPlaylistId || hasPathTarget
             }
+        }
+    }
+
+    private val tiktokNonVideoPaths = setOf(
+        "login",
+        "signup",
+        "explore",
+        "about",
+        "privacy",
+        "terms",
+        "settings",
+        "search",
+        "tag",
+        "discover"
+    )
+
+    fun isTikTokUrl(raw: String): Boolean {
+        val uri = parseHttpUri(raw) ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        if (host !in tiktokHosts) return false
+        val segments = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
+        if (segments.isEmpty()) return false
+        return when (host) {
+            "vm.tiktok.com", "vt.tiktok.com" -> segments[0].isNotBlank()
+            else -> {
+                val first = segments[0].lowercase()
+                if (first in tiktokNonVideoPaths) {
+                    false
+                } else if (first == "t" || first == "v" || first == "embed") {
+                    segments.size >= 2
+                } else {
+                    true
+                }
+            }
+        }
+    }
+
+    fun isDailymotionUrl(raw: String): Boolean {
+        val uri = parseHttpUri(raw) ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        if (host !in dailymotionHosts) return false
+        val segments = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
+        if (segments.isEmpty()) return false
+        return when {
+            host == "dai.ly" -> segments[0].isNotBlank()
+            segments[0] == "video" -> segments.size >= 2
+            segments[0] == "embed" -> segments.size >= 3 && segments[1] == "video"
+            segments[0] == "playlist" -> segments.size >= 2
+            else -> segments.size >= 2
+        }
+    }
+
+    fun isFacebookUrl(raw: String): Boolean {
+        val uri = parseHttpUri(raw) ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        if (host !in facebookHosts) return false
+        val segments = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
+        val query = uri.query.orEmpty()
+
+        if (host == "fb.watch" || host == "www.fb.watch") {
+            return segments.isNotEmpty()
+        }
+
+        val firstSeg = segments.firstOrNull()?.lowercase().orEmpty()
+        if (firstSeg in setOf("login", "login.php", "help", "checkpoint", "share.php")) {
+            return false
+        }
+
+        if (hasNonBlankQueryParam(query, "v") || hasNonBlankQueryParam(query, "story_fbid")) {
+            return true
+        }
+
+        if (segments.isEmpty()) return false
+        return when (firstSeg) {
+            "watch", "reel", "reels", "videos" -> segments.size >= 2
+            "share" -> {
+                if (segments.size < 2) {
+                    false
+                } else {
+                    val sub = segments[1].lowercase()
+                    if (sub == "r" || sub == "v" || sub == "p") {
+                        segments.size >= 3
+                    } else {
+                        true
+                    }
+                }
+            }
+            else -> {
+                val mediaMarkerIdx = segments.indexOfFirst {
+                    it.equals("videos", ignoreCase = true) ||
+                        it.equals("reel", ignoreCase = true) ||
+                        it.equals("posts", ignoreCase = true) ||
+                        it.equals("live", ignoreCase = true)
+                }
+                mediaMarkerIdx >= 0 && mediaMarkerIdx < segments.lastIndex
+            }
+        }
+    }
+
+    private fun parseHttpUri(raw: String): URI? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val uri = try {
+            URI(trimmed)
+        } catch (_: Exception) {
+            return null
+        }
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        return uri
+    }
+
+    private fun hasNonBlankQueryParam(query: String, key: String): Boolean {
+        if (query.isBlank()) return false
+        val prefix = "$key="
+        return query.split("&").any { part ->
+            part.startsWith(prefix) && part.length > prefix.length
         }
     }
 }
@@ -206,7 +459,13 @@ class Prefs(context: Context) {
             }
             val legacyUri = localAudioUri
             if (legacyUri.isNotBlank()) {
-                val migrated = listOf(AudioTrack(legacyUri, localAudioName.ifBlank { "Local Audio" }))
+                val migrated = listOf(
+                    AudioTrack(
+                        uri = legacyUri,
+                        name = localAudioName.ifBlank { "Local Audio" },
+                        source = PlaylistSource.LOCAL.name
+                    )
+                )
                 localPlaylist = migrated
                 return migrated
             }

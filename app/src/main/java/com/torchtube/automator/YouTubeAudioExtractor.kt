@@ -33,7 +33,9 @@ data class ResolvedAudio(
     val id: String,
     val title: String,
     val streamUrl: String,
-    val extension: String
+    val extension: String,
+    val requestHeaders: Map<String, String> = emptyMap(),
+    val sourceTag: String = PlaylistSource.YOUTUBE.name
 )
 
 internal class OkHttpNewPipeDownloader(
@@ -330,6 +332,7 @@ object YouTubeAudioExtractor {
         val candidates = listOf(
             File(dir, "$safeId.m4a"),
             File(dir, "$safeId.mp4"),
+            File(dir, "$safeId.mp3"),
             File(dir, "$safeId.webm"),
             File(dir, "$safeId.opus")
         )
@@ -360,16 +363,28 @@ object YouTubeAudioExtractor {
         val ext = sanitizeFileName(resolved.extension).lowercase()
         val finalFile = File(dir, "$safeId.$ext")
         if (finalFile.exists() && finalFile.length() > 0L) {
-            return AudioTrack(uri = fileUriBuilder(finalFile), name = resolved.title)
+            return AudioTrack(
+                uri = fileUriBuilder(finalFile),
+                name = resolved.title,
+                source = resolved.sourceTag
+            )
         }
 
         val tempFile = File(dir, "$safeId.$ext.tmp")
         if (tempFile.exists()) tempFile.delete()
 
-        val req = okhttp3.Request.Builder()
+        val reqBuilder = okhttp3.Request.Builder()
             .url(resolved.streamUrl)
-            .header("User-Agent", DEFAULT_USER_AGENT)
-            .build()
+        val hasUa = resolved.requestHeaders.keys.any { it.equals("User-Agent", ignoreCase = true) }
+        if (!hasUa) {
+            reqBuilder.header("User-Agent", DEFAULT_USER_AGENT)
+        }
+        for ((key, value) in resolved.requestHeaders) {
+            if (key.isNotBlank() && value.isNotBlank()) {
+                reqBuilder.header(key, value)
+            }
+        }
+        val req = reqBuilder.build()
 
         try {
             activeHttpClient.newCall(req).execute().use { resp ->
@@ -401,7 +416,11 @@ object YouTubeAudioExtractor {
                 tempFile.copyTo(finalFile, overwrite = true)
                 tempFile.delete()
             }
-            return AudioTrack(uri = fileUriBuilder(finalFile), name = resolved.title)
+            return AudioTrack(
+                uri = fileUriBuilder(finalFile),
+                name = resolved.title,
+                source = resolved.sourceTag
+            )
         } finally {
             if (tempFile.exists()) {
                 tempFile.delete()

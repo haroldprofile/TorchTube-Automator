@@ -2,6 +2,18 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.5.0] - 2026-12-04
+### Added
+- **Inline Cache Download Progress Animation (`CacheDownloadState`):** Added a non-blocking Material 3 `CircularProgressIndicator` inline beside the cache status text during offline caching, stopping cleanly on completion, cancellation, or error.
+- **Playlist Platform Source Icons:** Added distinct 24dp vector source badges for **YouTube**, **Spotify**, **TikTok**, **Dailymotion**, and **Facebook** playlist items, plus a **Local** fallback icon for local files and legacy untagged tracks (`PlaylistSerializer` 2/3-column backward compatibility).
+- **TikTok, Dailymotion & Facebook Playback + Offline Caching + In-App Sign-In:**
+  - Extended `UrlValidator` and `MediaPlaybackRouter` for TikTok, Dailymotion, and Facebook URLs.
+  - Added `SocialMediaExtractor` for progressive stream extraction on public links with `CookieManager` session forwarding and clear typed errors (`SignInRequiredException`, `PlatformBlockedException`, `MediaUnavailableException`).
+  - Added native `InAppWebActivity` (`WebView` + `CookieManager` with **Clear Session**) so users can sign in inside the app for login-gated videos and retry playback/offline download seamlessly.
+
+### Fixed
+- Rejected `facebook.com/login?v=...` and blocked non-video segments before checking query params in `UrlValidator.isFacebookUrl`.
+
 ## [2.4.4] - 2026-12-03
 ### Fixed
 - **YouTube `"The page needs to be reloaded."` Error Across All Audio Paths:** Upgraded `NewPipeExtractor` from `v0.24.8` to `v0.27.1` (and `desugar_jdk_libs_nio` to `2.1.5`) so single videos, playlists, direct background streaming, and **Cache Offline** downloads resolve cleanly without YouTube reload failures.
