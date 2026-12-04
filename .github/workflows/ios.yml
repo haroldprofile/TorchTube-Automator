@@ -1,0 +1,190 @@
+name: Build, Test & Package iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios-build-and-test:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Ensure opaque 1024x1024 RGB AppIcon
+        run: |
+          swift - <<'EOF'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+          import UniformTypeIdentifiers
+
+          let fm = FileManager.default
+          let appIconPath = "ios/TorchTubeAutomator/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          let brandLogoPath = "ios/TorchTubeAutomator/Assets.xcassets/BrandLogo.imageset/ic_brand_logo.png"
+
+          func needsRegeneration() -> Bool {
+              guard fm.fileExists(atPath: appIconPath),
+                    let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: appIconPath) as CFURL, nil),
+                    let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+                  return true
+              }
+              let validDims = img.width == 1024 && img.height == 1024
+              let alpha = img.alphaInfo
+              let opaque = (alpha == .none || alpha == .noneSkipLast || alpha == .noneSkipFirst)
+              return !(validDims && opaque)
+          }
+
+          if needsRegeneration() {
+              print("Regenerating opaque 1024x1024 RGB AppIcon from BrandLogo...")
+              guard let logoSrc = CGImageSourceCreateWithURL(URL(fileURLWithPath: brandLogoPath) as CFURL, nil),
+                    let logo = CGImageSourceCreateImageAtIndex(logoSrc, 0, nil) else {
+                  fputs("Error: Unable to load BrandLogo at \(brandLogoPath)\n", stderr)
+                  exit(1)
+              }
+              let colorSpace = CGColorSpaceCreateDeviceRGB()
+              guard let ctx = CGContext(
+                  data: nil,
+                  width: 1024,
+                  height: 1024,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: colorSpace,
+                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+              ) else {
+                  fputs("Error: Unable to create RGB CGContext\n", stderr)
+                  exit(1)
+              }
+              ctx.setFillColor(red: 0x14 / 255.0, green: 0x1B / 255.0, blue: 0x29 / 255.0, alpha: 1.0)
+              ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
+              ctx.interpolationQuality = .high
+              ctx.draw(logo, in: CGRect(x: 128, y: 128, width: 768, height: 768))
+              guard let outImg = ctx.makeImage(),
+                    let dest = CGImageDestinationCreateWithURL(
+                        URL(fileURLWithPath: appIconPath) as CFURL,
+                        UTType.png.identifier as CFString,
+                        1,
+                        nil
+                    ) else {
+                  fputs("Error: Unable to write AppIcon PNG\n", stderr)
+                  exit(1)
+              }
+              CGImageDestinationAddImage(dest, outImg, nil)
+              if !CGImageDestinationFinalize(dest) {
+                  fputs("Error: Failed finalizing AppIcon PNG\n", stderr)
+                  exit(1)
+              }
+          } else {
+              print("Verified opaque 1024x1024 AppIcon-1024.png")
+          }
+          EOF
+
+      - name: Generate Xcode project
+        run: |
+          cd ios
+          xcodegen generate
+
+      - name: Run unit tests on iOS Simulator
+        run: |
+          set -euo pipefail
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          preferred = []
+          fallback = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if not d.get("isAvailable", False):
+                      continue
+                  name = d.get("name", "")
+                  if "iPhone" in name:
+                      preferred.append((runtime, name, d["udid"]))
+                  else:
+                      fallback.append((runtime, name, d["udid"]))
+          pool = preferred or fallback
+          if not pool:
+              sys.exit(1)
+          pool.sort(key=lambda x: x[0], reverse=True)
+          print(pool[0][2])
+          ')
+          echo "Using Simulator ID: $SIM_ID"
+          xcodebuild test \
+            -project ios/TorchTubeAutomator.xcodeproj \
+            -scheme TorchTubeAutomator \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Archive unsigned Release build
+        run: |
+          xcodebuild archive \
+            -project ios/TorchTubeAutomator.xcodeproj \
+            -scheme TorchTubeAutomator \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath ios/build/TorchTubeAutomator.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            VERSION_TAG="${GITHUB_REF_NAME}"
+          else
+            VERSION_TAG="v2.5.0-${GITHUB_SHA:0:7}"
+          fi
+          rm -rf ios/build/ipa_stage
+          mkdir -p ios/build/ipa_stage/Payload
+          cp -R ios/build/TorchTubeAutomator.xcarchive/Products/Applications/TorchTubeAutomator.app ios/build/ipa_stage/Payload/
+          (cd ios/build/ipa_stage && zip -qry "../TorchTubeAutomator-${VERSION_TAG}.ipa" Payload)
+          cp "ios/build/TorchTubeAutomator-${VERSION_TAG}.ipa" "ios/build/TorchTubeAutomator-latest.ipa"
+          ls -lh ios/build/TorchTubeAutomator-*.ipa
+
+      - name: Upload IPA artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TorchTubeAutomator-iOS-IPA
+          path: ios/build/TorchTubeAutomator-*.ipa
+
+      - name: Attach IPA to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" -ge 4 ]; then
+              gh release create "$TAG" --title "$TAG" --generate-notes || true
+            fi
+            sleep 10
+          done
+          gh release upload "$TAG" \
+            "ios/build/TorchTubeAutomator-${TAG}.ipa" \
+            "ios/build/TorchTubeAutomator-latest.ipa" \
+            --clobber

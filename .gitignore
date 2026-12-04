@@ -13,3 +13,9 @@ captures/
 *.hprof
 *.jks
 *.keystore
+
+# iOS (xcodegen generates the project in CI)
+ios/*.xcodeproj/
+xcuserdata/
+DerivedData/
+*.ipa
