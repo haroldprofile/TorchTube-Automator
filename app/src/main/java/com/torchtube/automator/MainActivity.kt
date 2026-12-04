@@ -35,13 +35,17 @@ import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
@@ -72,6 +76,8 @@ class MainActivity : AppCompatActivity() {
     private var suppressRemoteVolSlider = false
     private var suppressRemoteHostSwitch = false
     private var suppressThemeEvents = false
+    private var playlistAdapter: PlaylistAdapter? = null
+    private var playlistTouchHelper: ItemTouchHelper? = null
 
     private var pendingAfterPermissions: (() -> Unit)? = null
     private var pendingAfterBtEnable: (() -> Unit)? = null
@@ -789,19 +795,52 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindPlaylistSection() {
+        val trackAdapter = PlaylistAdapter(
+            sourceIconProvider = ::sourceIconRes,
+            onStartDrag = { holder -> playlistTouchHelper?.startDrag(holder) },
+            onTrackClick = { position ->
+                if (RoutineExecutor.playTrackAt(this, position)) {
+                    playlistAdapter?.updatePlayingUri(RoutineExecutor.currentPlayingUri)
+                    syncHeroAndNowPlaying()
+                }
+            },
+            onTrackRemove = { index ->
+                val activeId = prefs.getActivePlaylist().id
+                val updated = prefs.localPlaylist.toMutableList()
+                if (index in updated.indices) {
+                    val removed = updated.removeAt(index)
+                    prefs.localPlaylist = updated
+                    if (!prefs.isTrackReferencedInOtherPlaylist(removed.uri, activeId)) {
+                        YouTubeAudioExtractor.deleteIfPrivateCacheFile(this, removed.uri)
+                    }
+                    RoutineExecutor.invalidatePlaylist()
+                    renderPlaylist()
+                    syncHeroAndNowPlaying()
+                }
+            },
+            onOrderCommitted = { fromIndex, toIndex, updatedTracks ->
+                prefs.localPlaylist = updatedTracks
+                RoutineExecutor.onPlaylistReordered(fromIndex, toIndex)
+                syncHeroAndNowPlaying()
+            }
+        )
+        val helper = ItemTouchHelper(PlaylistAdapter.DragCallback(trackAdapter))
+        playlistAdapter = trackAdapter
+        playlistTouchHelper = helper
+        binding.rvPlaylist.layoutManager = LinearLayoutManager(this)
+        binding.rvPlaylist.adapter = trackAdapter
+        helper.attachToRecyclerView(binding.rvPlaylist)
+
+        binding.btnPlaylistMenu.setOnClickListener { anchor ->
+            showPlaylistOptionsMenu(anchor)
+        }
+
         binding.btnAddPlaylistTracks.setOnClickListener {
             playlistPickerLauncher.launch(arrayOf("audio/*"))
         }
 
         binding.btnClearPlaylist.setOnClickListener {
-            prefs.localPlaylist.forEach { track ->
-                YouTubeAudioExtractor.deleteIfPrivateCacheFile(this, track.uri)
-            }
-            prefs.localPlaylist = emptyList()
-            RoutineExecutor.invalidatePlaylist()
-            RoutineExecutor.stopLocalMediaPlayer()
-            renderPlaylist()
-            syncHeroAndNowPlaying()
+            clearActivePlaylistTracks()
         }
 
         binding.switchLoopPlaylist.setOnCheckedChangeListener { _, isChecked ->
@@ -854,80 +893,136 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun clearActivePlaylistTracks() {
+        val activeId = prefs.getActivePlaylist().id
+        val currentTracks = prefs.localPlaylist
+        prefs.localPlaylist = emptyList()
+        currentTracks.forEach { track ->
+            if (!prefs.isTrackReferencedInOtherPlaylist(track.uri, activeId)) {
+                YouTubeAudioExtractor.deleteIfPrivateCacheFile(this, track.uri)
+            }
+        }
+        RoutineExecutor.invalidatePlaylist()
+        RoutineExecutor.stopLocalMediaPlayer()
+        renderPlaylist()
+        syncHeroAndNowPlaying()
+    }
+
+    private fun showPlaylistOptionsMenu(anchor: View) {
+        val active = prefs.getActivePlaylist()
+        val all = prefs.namedPlaylists
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, "New Playlist")
+        popup.menu.add(0, 2, 1, "Rename \"${active.name}\"")
+        if (active.tracks.isNotEmpty()) {
+            popup.menu.add(0, 3, 2, "Clear Tracks")
+        }
+        if (all.size > 1) {
+            popup.menu.add(0, 4, 3, "Delete \"${active.name}\"")
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> showCreatePlaylistDialog()
+                2 -> showRenamePlaylistDialog(active)
+                3 -> clearActivePlaylistTracks()
+                4 -> {
+                    val orphans = prefs.deletePlaylist(active.id)
+                    orphans.forEach { YouTubeAudioExtractor.deleteIfPrivateCacheFile(this, it.uri) }
+                    RoutineExecutor.invalidatePlaylist()
+                    RoutineExecutor.stopLocalMediaPlayer()
+                    renderPlaylist()
+                    syncHeroAndNowPlaying()
+                    Toast.makeText(this, "Deleted \"${active.name}\"", Toast.LENGTH_SHORT).show()
+                }
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showCreatePlaylistDialog() {
+        val input = EditText(this).apply {
+            hint = "Playlist name (e.g. Workout, Chill)"
+            setSingleLine(true)
+            setPadding(48, 32, 48, 24)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Create Playlist")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isNotEmpty()) {
+                    prefs.createPlaylist(name)
+                    RoutineExecutor.invalidatePlaylist()
+                    renderPlaylist()
+                    syncHeroAndNowPlaying()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showRenamePlaylistDialog(playlist: NamedPlaylist) {
+        val input = EditText(this).apply {
+            setText(playlist.name)
+            setSelection(playlist.name.length)
+            setSingleLine(true)
+            setPadding(48, 32, 48, 24)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Rename Playlist")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isNotEmpty()) {
+                    prefs.renamePlaylist(playlist.id, name)
+                    renderPlaylist()
+                    syncHeroAndNowPlaying()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun renderPlaylist() {
-        val tracks = prefs.localPlaylist
-        binding.playlistContainer.removeAllViews()
+        val allPlaylists = prefs.namedPlaylists
+        val active = prefs.getActivePlaylist()
+        val tracks = active.tracks
+
+        binding.tvPlaylistCountBadge.text = "${tracks.size} track${if (tracks.size == 1) "" else "s"}"
         binding.tvPlaylistEmpty.visibility = if (tracks.isEmpty()) View.VISIBLE else View.GONE
+        binding.tvPlaylistDragHint.visibility = if (tracks.size > 1) View.VISIBLE else View.GONE
         binding.btnClearPlaylist.isEnabled = tracks.isNotEmpty()
 
-        val cardBg = resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant, Color.DKGRAY)
-        val textColor = resolveThemeColor(com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
-        val removeColor = resolveThemeColor(com.google.android.material.R.attr.colorSecondary, Color.RED)
-
-        val iconSizePx = (20 * resources.displayMetrics.density).toInt()
-        val iconMarginPx = (10 * resources.displayMetrics.density).toInt()
-
-        tracks.forEachIndexed { index, track ->
-            val resolvedSource = PlaylistSourceResolver.resolve(track)
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(cardBg)
-                setPadding(24, 12, 12, 12)
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = 10
-                }
-                layoutParams = lp
-            }
-
-            val sourceIcon = ImageView(this).apply {
-                setImageResource(sourceIconRes(resolvedSource))
-                contentDescription = resolvedSource.name
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                layoutParams = LinearLayout.LayoutParams(iconSizePx, iconSizePx).apply {
-                    marginEnd = iconMarginPx
-                }
-            }
-
-            val label = TextView(this).apply {
-                text = "${index + 1}. ${track.name}"
-                setTextColor(textColor)
-                textSize = 13f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
-            val removeBtn = MaterialButton(
-                this,
-                null,
-                com.google.android.material.R.attr.borderlessButtonStyle
-            ).apply {
-                text = "✕"
-                minWidth = 0
-                minimumWidth = 0
-                setTextColor(removeColor)
+        binding.chipGroupPlaylists.removeAllViews()
+        allPlaylists.forEach { pl ->
+            val chip = Chip(this).apply {
+                text = "${pl.name} (${pl.tracks.size})"
+                isCheckable = true
+                isChecked = pl.id == active.id
+                isClickable = true
                 setOnClickListener {
-                    val updated = prefs.localPlaylist.toMutableList()
-                    if (index in updated.indices) {
-                        val removed = updated.removeAt(index)
-                        YouTubeAudioExtractor.deleteIfPrivateCacheFile(this@MainActivity, removed.uri)
-                        prefs.localPlaylist = updated
+                    if (prefs.activePlaylistId != pl.id) {
+                        prefs.activePlaylistId = pl.id
                         RoutineExecutor.invalidatePlaylist()
                         renderPlaylist()
                         syncHeroAndNowPlaying()
+                    } else {
+                        isChecked = true
                     }
                 }
             }
-
-            row.addView(sourceIcon)
-            row.addView(label)
-            row.addView(removeBtn)
-            binding.playlistContainer.addView(row)
+            binding.chipGroupPlaylists.addView(chip)
         }
+        val addChip = Chip(this).apply {
+            text = getString(R.string.btn_new_playlist)
+            isCheckable = false
+            isClickable = true
+            setOnClickListener { showCreatePlaylistDialog() }
+        }
+        binding.chipGroupPlaylists.addView(addChip)
+
+        playlistAdapter?.submitTracks(tracks, RoutineExecutor.currentPlayingUri)
     }
 
     private fun sourceIconRes(source: PlaylistSource): Int = when (source) {
@@ -1565,12 +1660,14 @@ class MainActivity : AppCompatActivity() {
         }
         binding.tvHeroStatus.text = badges.joinToString(" • ")
 
-        val count = prefs.localPlaylist.size
+        val activePl = prefs.getActivePlaylist()
+        val count = activePl.tracks.size
         binding.tvNowPlaying.text = when {
             RoutineExecutor.nowPlayingTitle.isNotBlank() -> "Playing: ${RoutineExecutor.nowPlayingTitle}"
-            count > 0 -> "Playlist ready ($count track${if (count == 1) "" else "s"})"
+            count > 0 -> "${activePl.name} ready ($count track${if (count == 1) "" else "s"})"
             else -> getString(R.string.now_playing_idle)
         }
+        playlistAdapter?.updatePlayingUri(RoutineExecutor.currentPlayingUri)
     }
 
     private fun syncListenerSwitch() {

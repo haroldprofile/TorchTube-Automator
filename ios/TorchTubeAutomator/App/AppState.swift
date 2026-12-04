@@ -1021,20 +1021,65 @@ public final class AppState: NSObject, ObservableObject {
         return dir.appendingPathComponent(renamed)
     }
 
+    public func createPlaylist(name: String) {
+        let created = prefs.createPlaylist(name: name)
+        routineExecutor.invalidatePlaylist()
+        showToast("Created playlist \"\(created.name)\"")
+    }
+
+    public func renameActivePlaylist(to newName: String) {
+        let active = prefs.activePlaylist()
+        prefs.renamePlaylist(id: active.id, newName: newName)
+    }
+
+    public func selectPlaylist(id: String) {
+        guard prefs.activePlaylistId != id else { return }
+        prefs.activePlaylistId = id
+        routineExecutor.invalidatePlaylist()
+    }
+
+    public func deleteActivePlaylist() {
+        let active = prefs.activePlaylist()
+        let orphans = prefs.deletePlaylist(id: active.id)
+        for track in orphans {
+            YouTubeAudioExtractor.deleteIfPrivateCacheFile(uriString: track.uri)
+        }
+        routineExecutor.invalidatePlaylist()
+        routineExecutor.stopLocalMediaPlayer()
+        showToast("Deleted \"\(active.name)\"")
+    }
+
+    public func movePlaylistTrack(from fromIndex: Int, to toIndex: Int) {
+        if prefs.moveTrackInActivePlaylist(from: fromIndex, to: toIndex) {
+            routineExecutor.onPlaylistReordered(from: fromIndex, to: toIndex)
+        }
+    }
+
+    public func playPlaylistTrack(at index: Int) {
+        _ = routineExecutor.playTrack(at: index)
+    }
+
     public func removePlaylistTrack(at index: Int) {
+        let activeId = prefs.activePlaylist().id
         var updated = prefs.localPlaylist
         guard updated.indices.contains(index) else { return }
         let removed = updated.remove(at: index)
-        YouTubeAudioExtractor.deleteIfPrivateCacheFile(uriString: removed.uri)
         prefs.localPlaylist = updated
+        if !prefs.isTrackReferencedInOtherPlaylist(uri: removed.uri, excludingPlaylistId: activeId) {
+            YouTubeAudioExtractor.deleteIfPrivateCacheFile(uriString: removed.uri)
+        }
         routineExecutor.invalidatePlaylist()
     }
 
     public func clearPlaylist() {
-        for track in prefs.localPlaylist {
-            YouTubeAudioExtractor.deleteIfPrivateCacheFile(uriString: track.uri)
-        }
+        let activeId = prefs.activePlaylist().id
+        let currentTracks = prefs.localPlaylist
         prefs.localPlaylist = []
+        for track in currentTracks {
+            if !prefs.isTrackReferencedInOtherPlaylist(uri: track.uri, excludingPlaylistId: activeId) {
+                YouTubeAudioExtractor.deleteIfPrivateCacheFile(uriString: track.uri)
+            }
+        }
         routineExecutor.invalidatePlaylist()
         routineExecutor.stopLocalMediaPlayer()
     }

@@ -123,6 +123,12 @@
     <string name="share_dialog_subtitle">Scan this QR code on another Android phone to download the latest APK directly.</string>
     <string name="btn_copy_link">Copy Link</string>
     <string name="btn_share_link">Share Link</string>
+    <string name="cd_drag_reorder">Drag to reorder track</string>
+    <string name="cd_track_source">Track source platform</string>
+    <string name="cd_remove_track">Remove track</string>
+    <string name="badge_playing">PLAYING</string>
+    <string name="btn_new_playlist">+ New</string>
+    <string name="playlist_drag_hint">Drag ≡ to reorder • Tap a track to play</string>
     <string name="update_available_title">Update Available (%1$s)</string>
     <string name="btn_update_now">Update Now</string>
     <string name="btn_later">Later</string>

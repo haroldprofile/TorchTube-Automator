@@ -50,4 +50,42 @@ class PlaylistNavigatorTest {
         val decoded = PlaylistSerializer.decode(encoded)
         assertEquals(tracks, decoded)
     }
+
+    @Test
+    fun moveTrackFollowsCurrentlyPlayingTrackAndSelectTrackIndexJumps() {
+        val nav = PlaylistNavigator(trackCount = 4, loop = true, shuffle = false)
+        assertTrue(nav.selectTrackIndex(1))
+        assertEquals(1, nav.currentIndex())
+
+        // Dragging track 3 above track 1 shifts current track 1 -> 2
+        nav.moveTrack(fromIndex = 3, toIndex = 1)
+        assertEquals(2, nav.currentIndex())
+        assertEquals(3, nav.next())
+
+        // Dragging current track 3 to 0 keeps it as current at index 0
+        nav.moveTrack(fromIndex = 3, toIndex = 0)
+        assertEquals(0, nav.currentIndex())
+    }
+
+    @Test
+    fun namedPlaylistSerializerRoundTripsMultiplePlaylistsAndSources() {
+        val playlists = listOf(
+            NamedPlaylist(
+                id = "default",
+                name = "Default",
+                tracks = listOf(
+                    AudioTrack("file:///a.m4a", "Morning Chill", "YOUTUBE"),
+                    AudioTrack("content://b.mp3", "Local\tBeat", "LOCAL")
+                )
+            ),
+            NamedPlaylist(
+                id = "pl_workout",
+                name = "Workout & Run",
+                tracks = emptyList()
+            )
+        )
+        val encoded = NamedPlaylistSerializer.encode(playlists)
+        val decoded = NamedPlaylistSerializer.decode(encoded)
+        assertEquals(playlists, decoded)
+    }
 }

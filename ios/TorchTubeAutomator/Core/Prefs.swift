@@ -102,6 +102,10 @@ public final class Prefs: ObservableObject {
     private static let keyLocalAudioUri = "local_audio_uri"
     private static let keyLocalAudioName = "local_audio_name"
     private static let keyLocalPlaylist = "local_playlist"
+    private static let keyNamedPlaylists = "named_playlists"
+    private static let keyActivePlaylistId = "active_playlist_id"
+    public static let defaultPlaylistId = "default"
+    public static let defaultPlaylistName = "Default"
     private static let keyLoopPlaylist = "loop_playlist"
     private static let keyShufflePlaylist = "shuffle_playlist"
     private static let keyAlwaysLocalMusic = "always_local_music"
@@ -307,31 +311,200 @@ public final class Prefs: ObservableObject {
         }
     }
 
-    public var localPlaylist: [AudioTrack] {
+    private func loadLegacyPlaylistTracksLocked() -> [AudioTrack] {
+        if let raw = defaults.string(forKey: Self.keyLocalPlaylist) {
+            return PlaylistSerializer.decode(raw)
+        }
+        let legacyUri = defaults.string(forKey: Self.keyLocalAudioUri) ?? ""
+        if !legacyUri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let legacyName = (defaults.string(forKey: Self.keyLocalAudioName) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return [
+                AudioTrack(
+                    uri: legacyUri,
+                    name: legacyName.isEmpty ? "Local Audio" : legacyName,
+                    source: PlaylistSource.local.rawValue
+                )
+            ]
+        }
+        return []
+    }
+
+    private func loadNamedPlaylistsLocked() -> [NamedPlaylist] {
+        if let raw = defaults.string(forKey: Self.keyNamedPlaylists) {
+            let decoded = NamedPlaylistSerializer.decode(raw)
+            if !decoded.isEmpty {
+                return decoded
+            }
+        }
+        let legacy = loadLegacyPlaylistTracksLocked()
+        let migrated = [
+            NamedPlaylist(
+                id: Self.defaultPlaylistId,
+                name: Self.defaultPlaylistName,
+                tracks: legacy
+            )
+        ]
+        defaults.set(NamedPlaylistSerializer.encode(migrated), forKey: Self.keyNamedPlaylists)
+        defaults.set(Self.defaultPlaylistId, forKey: Self.keyActivePlaylistId)
+        defaults.set(PlaylistSerializer.encode(legacy), forKey: Self.keyLocalPlaylist)
+        return migrated
+    }
+
+    private func activePlaylistIdLocked(in playlists: [NamedPlaylist]) -> String {
+        let stored = (defaults.string(forKey: Self.keyActivePlaylistId) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let match = playlists.first(where: { $0.id == stored }) {
+            return match.id
+        }
+        return playlists.first?.id ?? Self.defaultPlaylistId
+    }
+
+    public var namedPlaylists: [NamedPlaylist] {
+        get { withLock { loadNamedPlaylistsLocked() } }
+        set {
+            withLock {
+                let safe = newValue.isEmpty
+                    ? [NamedPlaylist(id: Self.defaultPlaylistId, name: Self.defaultPlaylistName, tracks: [])]
+                    : newValue
+                let activeId = activePlaylistIdLocked(in: safe)
+                let activeTracks = safe.first(where: { $0.id == activeId })?.tracks ?? []
+                defaults.set(NamedPlaylistSerializer.encode(safe), forKey: Self.keyNamedPlaylists)
+                defaults.set(activeId, forKey: Self.keyActivePlaylistId)
+                defaults.set(PlaylistSerializer.encode(activeTracks), forKey: Self.keyLocalPlaylist)
+            }
+            notifyChange()
+        }
+    }
+
+    public var activePlaylistId: String {
         get {
             withLock {
-                if let raw = defaults.string(forKey: Self.keyLocalPlaylist) {
-                    return PlaylistSerializer.decode(raw)
-                }
-                let legacyUri = defaults.string(forKey: Self.keyLocalAudioUri) ?? ""
-                if !legacyUri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    let legacyName = (defaults.string(forKey: Self.keyLocalAudioName) ?? "")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let migrated = [
-                        AudioTrack(
-                            uri: legacyUri,
-                            name: legacyName.isEmpty ? "Local Audio" : legacyName,
-                            source: PlaylistSource.local.rawValue
-                        )
-                    ]
-                    defaults.set(PlaylistSerializer.encode(migrated), forKey: Self.keyLocalPlaylist)
-                    return migrated
-                }
-                return []
+                let all = loadNamedPlaylistsLocked()
+                return activePlaylistIdLocked(in: all)
             }
         }
         set {
-            withLock { defaults.set(PlaylistSerializer.encode(newValue), forKey: Self.keyLocalPlaylist) }
+            withLock {
+                let all = loadNamedPlaylistsLocked()
+                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                let resolved = all.first(where: { $0.id == trimmed }) ?? all.first
+                let resolvedId = resolved?.id ?? Self.defaultPlaylistId
+                defaults.set(resolvedId, forKey: Self.keyActivePlaylistId)
+                defaults.set(PlaylistSerializer.encode(resolved?.tracks ?? []), forKey: Self.keyLocalPlaylist)
+            }
+            notifyChange()
+        }
+    }
+
+    public func activePlaylist() -> NamedPlaylist {
+        withLock {
+            let all = loadNamedPlaylistsLocked()
+            let activeId = activePlaylistIdLocked(in: all)
+            return all.first(where: { $0.id == activeId })
+                ?? NamedPlaylist(id: Self.defaultPlaylistId, name: Self.defaultPlaylistName, tracks: [])
+        }
+    }
+
+    @discardableResult
+    public func createPlaylist(name: String) -> NamedPlaylist {
+        let created: NamedPlaylist = withLock {
+            var all = loadNamedPlaylistsLocked()
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let finalName = clean.isEmpty ? "Playlist \(all.count + 1)" : clean
+            let id = "pl_\(Int(Date().timeIntervalSince1970 * 1000))_\(all.count)"
+            let pl = NamedPlaylist(id: id, name: finalName, tracks: [])
+            all.append(pl)
+            defaults.set(NamedPlaylistSerializer.encode(all), forKey: Self.keyNamedPlaylists)
+            defaults.set(pl.id, forKey: Self.keyActivePlaylistId)
+            defaults.set("", forKey: Self.keyLocalPlaylist)
+            return pl
+        }
+        notifyChange()
+        return created
+    }
+
+    public func renamePlaylist(id: String, newName: String) {
+        let clean = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        withLock {
+            var all = loadNamedPlaylistsLocked()
+            for i in all.indices where all[i].id == id {
+                all[i].name = clean
+            }
+            defaults.set(NamedPlaylistSerializer.encode(all), forKey: Self.keyNamedPlaylists)
+        }
+        notifyChange()
+    }
+
+    @discardableResult
+    public func deletePlaylist(id: String) -> [AudioTrack] {
+        let orphans: [AudioTrack] = withLock {
+            let all = loadNamedPlaylistsLocked()
+            guard let target = all.first(where: { $0.id == id }) else { return [] }
+            let remaining = all.filter { $0.id != id }
+            let finalLists = remaining.isEmpty
+                ? [NamedPlaylist(id: Self.defaultPlaylistId, name: Self.defaultPlaylistName, tracks: [])]
+                : remaining
+            let remainingUris = Set(finalLists.flatMap { $0.tracks }.map { $0.uri })
+            let orphanTracks = target.tracks.filter { !remainingUris.contains($0.uri) }
+            let currentActive = activePlaylistIdLocked(in: all)
+            let nextActive = (currentActive == id) ? (finalLists.first?.id ?? Self.defaultPlaylistId) : currentActive
+            let nextTracks = finalLists.first(where: { $0.id == nextActive })?.tracks ?? []
+            defaults.set(NamedPlaylistSerializer.encode(finalLists), forKey: Self.keyNamedPlaylists)
+            defaults.set(nextActive, forKey: Self.keyActivePlaylistId)
+            defaults.set(PlaylistSerializer.encode(nextTracks), forKey: Self.keyLocalPlaylist)
+            return orphanTracks
+        }
+        notifyChange()
+        return orphans
+    }
+
+    public func isTrackReferencedInOtherPlaylist(uri: String, excludingPlaylistId: String) -> Bool {
+        withLock {
+            let all = loadNamedPlaylistsLocked()
+            return all.contains { pl in
+                pl.id != excludingPlaylistId && pl.tracks.contains { $0.uri == uri }
+            }
+        }
+    }
+
+    @discardableResult
+    public func moveTrackInActivePlaylist(from fromIndex: Int, to toIndex: Int) -> Bool {
+        let moved: Bool = withLock {
+            var all = loadNamedPlaylistsLocked()
+            let activeId = activePlaylistIdLocked(in: all)
+            guard let plIdx = all.firstIndex(where: { $0.id == activeId }) else { return false }
+            var tracks = all[plIdx].tracks
+            guard tracks.indices.contains(fromIndex),
+                  tracks.indices.contains(toIndex),
+                  fromIndex != toIndex else {
+                return false
+            }
+            let item = tracks.remove(at: fromIndex)
+            tracks.insert(item, at: toIndex)
+            all[plIdx].tracks = tracks
+            defaults.set(NamedPlaylistSerializer.encode(all), forKey: Self.keyNamedPlaylists)
+            defaults.set(PlaylistSerializer.encode(tracks), forKey: Self.keyLocalPlaylist)
+            return true
+        }
+        if moved { notifyChange() }
+        return moved
+    }
+
+    public var localPlaylist: [AudioTrack] {
+        get { activePlaylist().tracks }
+        set {
+            withLock {
+                var all = loadNamedPlaylistsLocked()
+                let activeId = activePlaylistIdLocked(in: all)
+                if let idx = all.firstIndex(where: { $0.id == activeId }) {
+                    all[idx].tracks = newValue
+                }
+                defaults.set(NamedPlaylistSerializer.encode(all), forKey: Self.keyNamedPlaylists)
+                defaults.set(activeId, forKey: Self.keyActivePlaylistId)
+                defaults.set(PlaylistSerializer.encode(newValue), forKey: Self.keyLocalPlaylist)
+            }
             notifyChange()
         }
     }

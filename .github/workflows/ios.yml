@@ -153,7 +153,7 @@ jobs:
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
             VERSION_TAG="${GITHUB_REF_NAME}"
           else
-            VERSION_TAG="v2.5.0-${GITHUB_SHA:0:7}"
+            VERSION_TAG="v2.6.0-${GITHUB_SHA:0:7}"
           fi
           rm -rf ios/build/ipa_stage
           mkdir -p ios/build/ipa_stage/Payload

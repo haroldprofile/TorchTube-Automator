@@ -76,6 +76,33 @@ class PlaylistNavigator(
         return order[0]
     }
 
+    fun selectTrackIndex(trackIndex: Int): Boolean {
+        if (trackIndex !in 0 until trackCount) return false
+        val pos = order.indexOf(trackIndex)
+        if (pos < 0) return false
+        cursor = pos
+        return true
+    }
+
+    fun moveTrack(fromIndex: Int, toIndex: Int) {
+        if (fromIndex !in 0 until trackCount || toIndex !in 0 until trackCount || fromIndex == toIndex) {
+            return
+        }
+        fun remap(i: Int): Int = when {
+            i == fromIndex -> toIndex
+            fromIndex < toIndex && i in (fromIndex + 1)..toIndex -> i - 1
+            toIndex < fromIndex && i in toIndex until fromIndex -> i + 1
+            else -> i
+        }
+        if (shuffle) {
+            order = order.map(::remap)
+        } else {
+            val currentTrack = currentIndex() ?: 0
+            order = (0 until trackCount).toList()
+            cursor = remap(currentTrack).coerceIn(0, order.lastIndex)
+        }
+    }
+
     fun reset() {
         order = buildOrder()
         cursor = 0
@@ -97,6 +124,10 @@ object RoutineExecutor {
 
     @Volatile
     var nowPlayingTitle: String = ""
+        private set
+
+    @Volatile
+    var currentPlayingUri: String = ""
         private set
 
     @Volatile
@@ -211,6 +242,20 @@ object RoutineExecutor {
         val nav = ensureNavigator(playlist, prefs)
         nav.previous() ?: return false
         return playCurrentPlaylistTrack(appContext, playlist, prefs.preferredMusicPackage)
+    }
+
+    fun playTrackAt(context: Context, index: Int): Boolean {
+        val appContext = context.applicationContext
+        val prefs = Prefs(appContext)
+        val playlist = prefs.localPlaylist
+        if (index !in playlist.indices) return false
+        val nav = ensureNavigator(playlist, prefs)
+        if (!nav.selectTrackIndex(index)) return false
+        return playCurrentPlaylistTrack(appContext, playlist, prefs.preferredMusicPackage)
+    }
+
+    fun onPlaylistReordered(fromIndex: Int, toIndex: Int) {
+        navigator?.moveTrack(fromIndex, toIndex)
     }
 
     fun invalidatePlaylist() {
@@ -518,6 +563,7 @@ object RoutineExecutor {
         } finally {
             mediaPlayer = null
             nowPlayingTitle = ""
+            currentPlayingUri = ""
         }
     }
 
@@ -723,6 +769,7 @@ object RoutineExecutor {
                 }
                 mediaPlayer = player
                 nowPlayingTitle = title
+                currentPlayingUri = source
                 true
             } catch (e: Exception) {
                 Log.e(TAG, "Built-in MediaPlayer failed for $source", e)

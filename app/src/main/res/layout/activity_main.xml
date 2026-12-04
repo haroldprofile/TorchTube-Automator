@@ -63,7 +63,7 @@
                     android:background="?attr/colorPrimaryContainer"
                     android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
-                    android:text="v2.5.0"
+                    android:text="v2.6.0"
                     android:textColor="?attr/colorOnPrimaryContainer"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -954,18 +954,68 @@
                         android:orientation="vertical"
                         android:padding="16dp">
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/section_local_music_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/section_local_music_title"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPlaylistCountBadge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:background="?attr/colorPrimaryContainer"
+                                android:paddingHorizontal="8dp"
+                                android:paddingVertical="3dp"
+                                android:text="0 tracks"
+                                android:textColor="?attr/colorOnPrimaryContainer"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPlaylistMenu"
+                                style="?attr/borderlessButtonStyle"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:contentDescription="Playlist options"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:minWidth="0dp"
+                                android:minHeight="0dp"
+                                android:padding="0dp"
+                                android:text="⋯"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="18sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:scrollbars="none">
+
+                            <com.google.android.material.chip.ChipGroup
+                                android:id="@+id/chipGroupPlaylists"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                app:singleLine="true" />
+                        </HorizontalScrollView>
 
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
+                            android:layout_marginTop="8dp"
                             android:orientation="horizontal">
 
                             <com.google.android.material.button.MaterialButton
@@ -986,6 +1036,16 @@
                         </LinearLayout>
 
                         <TextView
+                            android:id="@+id/tvPlaylistDragHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="@string/playlist_drag_hint"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp"
+                            android:visibility="gone" />
+
+                        <TextView
                             android:id="@+id/tvPlaylistEmpty"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -994,12 +1054,13 @@
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
 
-                        <LinearLayout
-                            android:id="@+id/playlistContainer"
+                        <androidx.recyclerview.widget.RecyclerView
+                            android:id="@+id/rvPlaylist"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:orientation="vertical" />
+                            android:nestedScrollingEnabled="false"
+                            android:overScrollMode="never" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -1336,7 +1397,7 @@
                                     android:id="@+id/tvAboutVersion"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Version 2.5.0"
+                                    android:text="Version 2.6.0"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>

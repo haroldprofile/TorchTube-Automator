@@ -47,6 +47,80 @@ data class AudioTrack(
     val source: String = ""
 )
 
+data class NamedPlaylist(
+    val id: String,
+    val name: String,
+    val tracks: List<AudioTrack> = emptyList()
+)
+
+object NamedPlaylistSerializer {
+    fun encode(playlists: List<NamedPlaylist>): String {
+        val sb = StringBuilder()
+        playlists.forEach { pl ->
+            val idEnc = URLEncoder.encode(pl.id, "UTF-8")
+            val nameEnc = URLEncoder.encode(pl.name, "UTF-8")
+            sb.append("P\t").append(idEnc).append('\t').append(nameEnc).append('\n')
+            pl.tracks.forEach { track ->
+                val u = URLEncoder.encode(track.uri, "UTF-8")
+                val n = URLEncoder.encode(track.name, "UTF-8")
+                val s = track.source.trim()
+                sb.append("T\t").append(u).append('\t').append(n)
+                if (s.isNotEmpty()) {
+                    sb.append('\t').append(URLEncoder.encode(s, "UTF-8"))
+                }
+                sb.append('\n')
+            }
+        }
+        return sb.toString().trimEnd('\n')
+    }
+
+    fun decode(raw: String): List<NamedPlaylist> {
+        if (raw.isBlank()) return emptyList()
+        val result = mutableListOf<NamedPlaylist>()
+        var currentId: String? = null
+        var currentName = ""
+        var currentTracks = mutableListOf<AudioTrack>()
+
+        fun flush() {
+            val id = currentId ?: return
+            result.add(NamedPlaylist(id = id, name = currentName, tracks = currentTracks.toList()))
+            currentId = null
+            currentName = ""
+            currentTracks = mutableListOf()
+        }
+
+        raw.lineSequence().forEach { line ->
+            if (line.isBlank()) return@forEach
+            val parts = line.split("\t")
+            when (parts[0]) {
+                "P" -> {
+                    flush()
+                    if (parts.size >= 3 && parts[1].isNotBlank()) {
+                        currentId = decodePart(parts[1])
+                        currentName = decodePart(parts[2]).ifBlank { "Playlist" }
+                    }
+                }
+                "T" -> {
+                    if (currentId != null && parts.size >= 2 && parts[1].isNotBlank()) {
+                        val uri = decodePart(parts[1])
+                        val name = if (parts.size >= 3) decodePart(parts[2]) else "Local Track"
+                        val source = if (parts.size >= 4) decodePart(parts[3]).trim() else ""
+                        currentTracks.add(AudioTrack(uri = uri, name = name, source = source))
+                    }
+                }
+            }
+        }
+        flush()
+        return result
+    }
+
+    private fun decodePart(raw: String): String = try {
+        URLDecoder.decode(raw, "UTF-8")
+    } catch (_: Exception) {
+        raw
+    }
+}
+
 object PlaylistSerializer {
     fun encode(tracks: List<AudioTrack>): String {
         return tracks.joinToString("\n") { track ->
@@ -451,27 +525,148 @@ class Prefs(context: Context) {
         get() = prefs.getString(KEY_LOCAL_AUDIO_NAME, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LOCAL_AUDIO_NAME, value.trim()).apply()
 
-    var localPlaylist: List<AudioTrack>
+    var namedPlaylists: List<NamedPlaylist>
         get() {
-            val raw = prefs.getString(KEY_LOCAL_PLAYLIST, null)
+            val raw = prefs.getString(KEY_NAMED_PLAYLISTS, null)
             if (raw != null) {
-                return PlaylistSerializer.decode(raw)
+                val decoded = NamedPlaylistSerializer.decode(raw)
+                if (decoded.isNotEmpty()) return decoded
             }
-            val legacyUri = localAudioUri
-            if (legacyUri.isNotBlank()) {
-                val migrated = listOf(
-                    AudioTrack(
-                        uri = legacyUri,
-                        name = localAudioName.ifBlank { "Local Audio" },
-                        source = PlaylistSource.LOCAL.name
-                    )
+            val legacyTracks = loadLegacyPlaylistTracks()
+            val migrated = listOf(
+                NamedPlaylist(
+                    id = DEFAULT_PLAYLIST_ID,
+                    name = DEFAULT_PLAYLIST_NAME,
+                    tracks = legacyTracks
                 )
-                localPlaylist = migrated
-                return migrated
-            }
-            return emptyList()
+            )
+            prefs.edit()
+                .putString(KEY_NAMED_PLAYLISTS, NamedPlaylistSerializer.encode(migrated))
+                .putString(KEY_ACTIVE_PLAYLIST_ID, DEFAULT_PLAYLIST_ID)
+                .apply()
+            return migrated
         }
-        set(value) = prefs.edit().putString(KEY_LOCAL_PLAYLIST, PlaylistSerializer.encode(value)).apply()
+        set(value) {
+            val safe = value.ifEmpty {
+                listOf(NamedPlaylist(DEFAULT_PLAYLIST_ID, DEFAULT_PLAYLIST_NAME, emptyList()))
+            }
+            val active = safe.firstOrNull { it.id == activePlaylistId } ?: safe.first()
+            prefs.edit()
+                .putString(KEY_NAMED_PLAYLISTS, NamedPlaylistSerializer.encode(safe))
+                .putString(KEY_ACTIVE_PLAYLIST_ID, active.id)
+                .putString(KEY_LOCAL_PLAYLIST, PlaylistSerializer.encode(active.tracks))
+                .apply()
+        }
+
+    var activePlaylistId: String
+        get() = prefs.getString(KEY_ACTIVE_PLAYLIST_ID, DEFAULT_PLAYLIST_ID)
+            ?.takeIf { it.isNotBlank() } ?: DEFAULT_PLAYLIST_ID
+        set(value) {
+            val id = value.trim().ifEmpty { DEFAULT_PLAYLIST_ID }
+            val active = namedPlaylists.firstOrNull { it.id == id } ?: namedPlaylists.first()
+            prefs.edit()
+                .putString(KEY_ACTIVE_PLAYLIST_ID, active.id)
+                .putString(KEY_LOCAL_PLAYLIST, PlaylistSerializer.encode(active.tracks))
+                .apply()
+        }
+
+    fun getActivePlaylist(): NamedPlaylist {
+        val all = namedPlaylists
+        return all.firstOrNull { it.id == activePlaylistId } ?: all.first()
+    }
+
+    fun createPlaylist(name: String): NamedPlaylist {
+        val clean = name.trim().ifEmpty { "Playlist ${namedPlaylists.size + 1}" }
+        val id = "pl_${System.currentTimeMillis()}_${namedPlaylists.size}"
+        val created = NamedPlaylist(id = id, name = clean, tracks = emptyList())
+        val updated = namedPlaylists + created
+        prefs.edit()
+            .putString(KEY_NAMED_PLAYLISTS, NamedPlaylistSerializer.encode(updated))
+            .putString(KEY_ACTIVE_PLAYLIST_ID, created.id)
+            .putString(KEY_LOCAL_PLAYLIST, "")
+            .apply()
+        return created
+    }
+
+    fun renamePlaylist(id: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        val updated = namedPlaylists.map { pl ->
+            if (pl.id == id) pl.copy(name = clean) else pl
+        }
+        namedPlaylists = updated
+    }
+
+    fun deletePlaylist(id: String): List<AudioTrack> {
+        val all = namedPlaylists
+        val target = all.firstOrNull { it.id == id } ?: return emptyList()
+        val remaining = all.filterNot { it.id == id }
+        val finalLists = remaining.ifEmpty {
+            listOf(NamedPlaylist(DEFAULT_PLAYLIST_ID, DEFAULT_PLAYLIST_NAME, emptyList()))
+        }
+        val remainingUris = finalLists.flatMap { it.tracks }.map { it.uri }.toSet()
+        val orphanTracks = target.tracks.filter { it.uri !in remainingUris }
+        val nextActive = if (activePlaylistId == id) finalLists.first().id else activePlaylistId
+        prefs.edit()
+            .putString(KEY_NAMED_PLAYLISTS, NamedPlaylistSerializer.encode(finalLists))
+            .putString(KEY_ACTIVE_PLAYLIST_ID, nextActive)
+            .putString(
+                KEY_LOCAL_PLAYLIST,
+                PlaylistSerializer.encode(finalLists.firstOrNull { it.id == nextActive }?.tracks.orEmpty())
+            )
+            .apply()
+        return orphanTracks
+    }
+
+    fun isTrackReferencedInOtherPlaylist(uri: String, excludePlaylistId: String): Boolean {
+        return namedPlaylists.any { pl ->
+            pl.id != excludePlaylistId && pl.tracks.any { it.uri == uri }
+        }
+    }
+
+    fun moveTrackInActivePlaylist(fromIndex: Int, toIndex: Int): Boolean {
+        val tracks = localPlaylist.toMutableList()
+        if (fromIndex !in tracks.indices || toIndex !in tracks.indices || fromIndex == toIndex) {
+            return false
+        }
+        val moved = tracks.removeAt(fromIndex)
+        tracks.add(toIndex, moved)
+        localPlaylist = tracks
+        return true
+    }
+
+    private fun loadLegacyPlaylistTracks(): List<AudioTrack> {
+        val raw = prefs.getString(KEY_LOCAL_PLAYLIST, null)
+        if (raw != null) {
+            return PlaylistSerializer.decode(raw)
+        }
+        val legacyUri = localAudioUri
+        if (legacyUri.isNotBlank()) {
+            return listOf(
+                AudioTrack(
+                    uri = legacyUri,
+                    name = localAudioName.ifBlank { "Local Audio" },
+                    source = PlaylistSource.LOCAL.name
+                )
+            )
+        }
+        return emptyList()
+    }
+
+    var localPlaylist: List<AudioTrack>
+        get() = getActivePlaylist().tracks
+        set(value) {
+            val all = namedPlaylists
+            val activeId = getActivePlaylist().id
+            val updated = all.map { pl ->
+                if (pl.id == activeId) pl.copy(tracks = value) else pl
+            }
+            prefs.edit()
+                .putString(KEY_NAMED_PLAYLISTS, NamedPlaylistSerializer.encode(updated))
+                .putString(KEY_ACTIVE_PLAYLIST_ID, activeId)
+                .putString(KEY_LOCAL_PLAYLIST, PlaylistSerializer.encode(value))
+                .apply()
+        }
 
     var loopPlaylist: Boolean
         get() = prefs.getBoolean(KEY_LOOP_PLAYLIST, true)
@@ -553,6 +748,8 @@ class Prefs(context: Context) {
         const val DEFAULT_URL = "https://www.youtube.com/watch?v=jfKfPfyJRdk"
         const val DEFAULT_VOICE_PHRASE = "lights and video"
         const val DEFAULT_REMOTE_PIN = "1234"
+        const val DEFAULT_PLAYLIST_ID = "default"
+        const val DEFAULT_PLAYLIST_NAME = "Default"
 
         private const val KEY_YOUTUBE_URL = "youtube_url"
         private const val KEY_START_ENABLED = "start_enabled"
@@ -569,6 +766,8 @@ class Prefs(context: Context) {
         private const val KEY_LOCAL_AUDIO_URI = "local_audio_uri"
         private const val KEY_LOCAL_AUDIO_NAME = "local_audio_name"
         private const val KEY_LOCAL_PLAYLIST = "local_playlist"
+        private const val KEY_NAMED_PLAYLISTS = "named_playlists"
+        private const val KEY_ACTIVE_PLAYLIST_ID = "active_playlist_id"
         private const val KEY_LOOP_PLAYLIST = "loop_playlist"
         private const val KEY_SHUFFLE_PLAYLIST = "shuffle_playlist"
         private const val KEY_ALWAYS_LOCAL_MUSIC = "always_local_music"

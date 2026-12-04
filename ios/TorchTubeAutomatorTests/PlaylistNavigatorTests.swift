@@ -69,4 +69,53 @@ final class PlaylistNavigatorTests: XCTestCase {
         let decoded = PlaylistSerializer.decode(encoded)
         XCTAssertEqual(tracks, decoded)
     }
+
+    func testMoveTrackFollowsCurrentlyPlayingTrackAndSelectTrackIndexJumps() {
+        let nav = PlaylistNavigator(trackCount: 4, loop: true, shuffle: false)
+        XCTAssertTrue(nav.selectTrackIndex(1))
+        XCTAssertEqual(1, nav.currentIndex())
+
+        nav.moveTrack(from: 3, to: 1)
+        XCTAssertEqual(2, nav.currentIndex())
+        XCTAssertEqual(3, nav.next())
+
+        nav.moveTrack(from: 3, to: 0)
+        XCTAssertEqual(0, nav.currentIndex())
+    }
+
+    func testNamedPlaylistSerializerAndPrefsCrud() {
+        let playlists = [
+            NamedPlaylist(
+                id: "default",
+                name: "Default",
+                tracks: [
+                    AudioTrack(uri: "file:///a.m4a", name: "Morning Chill", source: "YOUTUBE"),
+                    AudioTrack(uri: "file:///b.mp3", name: "Local\tBeat", source: "LOCAL")
+                ]
+            ),
+            NamedPlaylist(id: "pl_workout", name: "Workout & Run", tracks: [])
+        ]
+        let encoded = NamedPlaylistSerializer.encode(playlists)
+        let decoded = NamedPlaylistSerializer.decode(encoded)
+        XCTAssertEqual(playlists, decoded)
+
+        let suiteName = "torchtube.namedplaylists.test.\(UUID().uuidString)"
+        let ud = UserDefaults(suiteName: suiteName)!
+        defer { ud.removePersistentDomain(forName: suiteName) }
+
+        let prefs = Prefs(userDefaults: ud)
+        let created = prefs.createPlaylist(name: "Gym")
+        XCTAssertEqual(created.id, prefs.activePlaylistId)
+        prefs.localPlaylist = [
+            AudioTrack(uri: "file:///1.m4a", name: "One", source: "YOUTUBE"),
+            AudioTrack(uri: "file:///2.m4a", name: "Two", source: "TIKTOK")
+        ]
+        XCTAssertTrue(prefs.moveTrackInActivePlaylist(from: 1, to: 0))
+        XCTAssertEqual(["Two", "One"], prefs.localPlaylist.map { $0.name })
+        prefs.renamePlaylist(id: created.id, newName: "Cardio")
+        XCTAssertEqual("Cardio", prefs.activePlaylist().name)
+        let orphans = prefs.deletePlaylist(id: created.id)
+        XCTAssertEqual(2, orphans.count)
+        XCTAssertEqual(Prefs.defaultPlaylistId, prefs.activePlaylistId)
+    }
 }

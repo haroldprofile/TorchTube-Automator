@@ -11,6 +11,10 @@ public struct MediaScheduleTabView: View {
     @State private var urlDraft: String = ""
     @State private var showFileImporter: Bool = false
     @State private var showSignInChooser: Bool = false
+    @State private var showCreatePlaylistAlert: Bool = false
+    @State private var showRenamePlaylistAlert: Bool = false
+    @State private var playlistNameDraft: String = ""
+    @State private var draggingTrackUri: String? = nil
 
     private let weekdayOrder: [(label: String, weekday: Int)] = [
         ("Mon", 2),
@@ -38,6 +42,32 @@ public struct MediaScheduleTabView: View {
         .onAppear {
             if urlDraft.isEmpty {
                 urlDraft = appState.prefs.youtubeUrl
+            }
+        }
+        .alert("Create Playlist", isPresented: $showCreatePlaylistAlert) {
+            TextField("Playlist name (e.g. Workout, Chill)", text: $playlistNameDraft)
+            Button("Create") {
+                let trimmed = playlistNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    appState.createPlaylist(name: trimmed)
+                }
+                playlistNameDraft = ""
+            }
+            Button("Cancel", role: .cancel) {
+                playlistNameDraft = ""
+            }
+        }
+        .alert("Rename Playlist", isPresented: $showRenamePlaylistAlert) {
+            TextField("Playlist name", text: $playlistNameDraft)
+            Button("Save") {
+                let trimmed = playlistNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    appState.renameActivePlaylist(to: trimmed)
+                }
+                playlistNameDraft = ""
+            }
+            Button("Cancel", role: .cancel) {
+                playlistNameDraft = ""
             }
         }
         .fileImporter(
@@ -254,12 +284,110 @@ public struct MediaScheduleTabView: View {
     // MARK: - Local Music Playlist Card
 
     private var localPlaylistCard: some View {
-        let tracks = appState.prefs.localPlaylist
+        let allPlaylists = appState.prefs.namedPlaylists
+        let activePlaylist = appState.prefs.activePlaylist()
+        let tracks = activePlaylist.tracks
+        let playingUri = appState.routineExecutor.currentPlayingUri
 
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Local Music Playlist")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(palette.textPrimary)
+            HStack(spacing: 8) {
+                Text("Local Music Playlist")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(palette.textPrimary)
+
+                Spacer()
+
+                Text("\(tracks.count) track\(tracks.count == 1 ? "" : "s")")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(palette.onPrimaryContainer)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(palette.primaryContainer)
+                    .clipShape(Capsule())
+
+                Menu {
+                    Button {
+                        playlistNameDraft = ""
+                        showCreatePlaylistAlert = true
+                    } label: {
+                        Label("New Playlist", systemImage: "plus")
+                    }
+
+                    Button {
+                        playlistNameDraft = activePlaylist.name
+                        showRenamePlaylistAlert = true
+                    } label: {
+                        Label("Rename \"\(activePlaylist.name)\"", systemImage: "pencil")
+                    }
+
+                    if !tracks.isEmpty {
+                        Button(role: .destructive) {
+                            appState.clearPlaylist()
+                        } label: {
+                            Label("Clear Tracks", systemImage: "trash")
+                        }
+                    }
+
+                    if allPlaylists.count > 1 {
+                        Button(role: .destructive) {
+                            appState.deleteActivePlaylist()
+                        } label: {
+                            Label("Delete \"\(activePlaylist.name)\"", systemImage: "folder.badge.minus")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(palette.textPrimary)
+                        .padding(4)
+                }
+            }
+
+            // Horizontal Playlist Pill Chips
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(allPlaylists) { pl in
+                        let isSelected = pl.id == activePlaylist.id
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                appState.selectPlaylist(id: pl.id)
+                            }
+                        } label: {
+                            Text("\(pl.name) (\(pl.tracks.count))")
+                                .font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                                .foregroundColor(isSelected ? palette.onPrimary : palette.textPrimary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(isSelected ? palette.primary : palette.surfaceElevated)
+                                .overlay(
+                                    Capsule()
+                                        .stroke(isSelected ? palette.primary : palette.outline, lineWidth: 1)
+                                )
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        playlistNameDraft = ""
+                        showCreatePlaylistAlert = true
+                    } label: {
+                        Text("+ New")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(palette.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(palette.surfaceElevated)
+                            .overlay(
+                                Capsule()
+                                    .stroke(palette.primary.opacity(0.6), lineWidth: 1)
+                            )
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.vertical, 2)
+            }
 
             HStack(spacing: 8) {
                 Button {
@@ -287,24 +415,61 @@ public struct MediaScheduleTabView: View {
                 .disabled(tracks.isEmpty)
             }
 
+            if tracks.count > 1 {
+                Text("Drag ≡ to reorder • Tap a track to play")
+                    .font(.system(size: 11))
+                    .foregroundColor(palette.textSecondary)
+            }
+
             if tracks.isEmpty {
                 Text("No tracks in playlist yet. Tap Add Tracks to build one.")
                     .font(.system(size: 12))
                     .foregroundColor(palette.textSecondary)
             } else {
-                VStack(spacing: 6) {
-                    ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
-                        HStack(spacing: 10) {
+                VStack(spacing: 8) {
+                    ForEach(Array(tracks.enumerated()), id: \.element.uri) { index, track in
+                        let resolvedSource = PlaylistSourceResolver.resolve(track)
+                        let isPlaying = !playingUri.isEmpty && playingUri == track.uri
+                        let isDragging = draggingTrackUri == track.uri
+
+                        HStack(spacing: 8) {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(palette.textSecondary)
+                                .frame(width: 24, height: 28)
+
+                            Text("\(index + 1)")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(palette.textSecondary)
+                                .frame(width: 20, alignment: .center)
+
                             PlatformSourceBadge(
-                                source: PlaylistSourceResolver.resolve(track),
-                                size: 20
+                                source: resolvedSource,
+                                size: 22
                             )
 
-                            Text("\(index + 1). \(track.name)")
-                                .font(.system(size: 13))
-                                .foregroundColor(palette.textPrimary)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(track.name)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(isPlaying ? palette.primary : palette.textPrimary)
+                                    .lineLimit(1)
+
+                                Text(isPlaying ? "\(sourceDisplayLabel(resolvedSource)) • Now Playing" : "\(sourceDisplayLabel(resolvedSource)) • Tap to play")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(isPlaying ? palette.primary : palette.textSecondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if isPlaying {
+                                Text("PLAYING")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundColor(palette.onPrimaryContainer)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(palette.primaryContainer)
+                                    .clipShape(Capsule())
+                            }
 
                             Button {
                                 appState.removePlaylistTrack(at: index)
@@ -318,9 +483,39 @@ public struct MediaScheduleTabView: View {
                             .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(palette.surfaceElevated)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.vertical, 10)
+                        .background(isPlaying ? palette.primaryContainer.opacity(0.45) : palette.surfaceElevated)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(isPlaying ? palette.primary : palette.outline, lineWidth: isPlaying ? 1.5 : 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .scaleEffect(isDragging ? 1.02 : 1.0)
+                        .opacity(isDragging ? 0.85 : 1.0)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            appState.playPlaylistTrack(at: index)
+                        }
+                        .onDrag {
+                            draggingTrackUri = track.uri
+                            #if canImport(UIKit)
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            #endif
+                            return NSItemProvider(object: track.uri as NSString)
+                        }
+                        .onDrop(
+                            of: [UTType.plainText],
+                            delegate: PlaylistTrackDropDelegate(
+                                targetTrackUri: track.uri,
+                                draggingTrackUri: $draggingTrackUri,
+                                tracks: tracks,
+                                onMove: { fromIdx, toIdx in
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        appState.movePlaylistTrack(from: fromIdx, to: toIdx)
+                                    }
+                                }
+                            )
+                        )
                     }
                 }
             }
@@ -559,10 +754,50 @@ public struct MediaScheduleTabView: View {
         .themedCard(palette)
     }
 
+    private func sourceDisplayLabel(_ source: PlaylistSource) -> String {
+        switch source {
+        case .youtube: return "YouTube"
+        case .spotify: return "Spotify"
+        case .tiktok: return "TikTok"
+        case .dailymotion: return "Dailymotion"
+        case .facebook: return "Facebook"
+        case .local: return "Local Audio"
+        }
+    }
+
     private func dateFrom(hour: Int, minute: Int) -> Date {
         var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         comps.hour = min(max(hour, 0), 23)
         comps.minute = min(max(minute, 0), 59)
         return Calendar.current.date(from: comps) ?? Date()
+    }
+}
+
+private struct PlaylistTrackDropDelegate: DropDelegate {
+    let targetTrackUri: String
+    @Binding var draggingTrackUri: String?
+    let tracks: [AudioTrack]
+    let onMove: @MainActor (Int, Int) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedUri = draggingTrackUri, draggedUri != targetTrackUri else { return }
+        guard let fromIdx = tracks.firstIndex(where: { $0.uri == draggedUri }),
+              let toIdx = tracks.firstIndex(where: { $0.uri == targetTrackUri }),
+              fromIdx != toIdx else {
+            return
+        }
+        let moveAction = onMove
+        Task { @MainActor in
+            moveAction(fromIdx, toIdx)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingTrackUri = nil
+        return true
     }
 }

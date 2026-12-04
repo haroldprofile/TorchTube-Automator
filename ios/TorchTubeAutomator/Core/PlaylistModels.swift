@@ -14,6 +14,80 @@ public struct AudioTrack: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+public struct NamedPlaylist: Codable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public var name: String
+    public var tracks: [AudioTrack]
+
+    public init(id: String, name: String, tracks: [AudioTrack] = []) {
+        self.id = id
+        self.name = name
+        self.tracks = tracks
+    }
+}
+
+public enum NamedPlaylistSerializer {
+    public static func encode(_ playlists: [NamedPlaylist]) -> String {
+        var lines: [String] = []
+        for pl in playlists {
+            lines.append("P\t\(PlaylistSerializer.formUrlEncode(pl.id))\t\(PlaylistSerializer.formUrlEncode(pl.name))")
+            for track in pl.tracks {
+                let u = PlaylistSerializer.formUrlEncode(track.uri)
+                let n = PlaylistSerializer.formUrlEncode(track.name)
+                let s = track.source.trimmingCharacters(in: .whitespacesAndNewlines)
+                if s.isEmpty {
+                    lines.append("T\t\(u)\t\(n)")
+                } else {
+                    lines.append("T\t\(u)\t\(n)\t\(PlaylistSerializer.formUrlEncode(s))")
+                }
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    public static func decode(_ raw: String) -> [NamedPlaylist] {
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return []
+        }
+        var result: [NamedPlaylist] = []
+        var currentId: String?
+        var currentName = ""
+        var currentTracks: [AudioTrack] = []
+
+        func flush() {
+            guard let id = currentId else { return }
+            result.append(NamedPlaylist(id: id, name: currentName, tracks: currentTracks))
+            currentId = nil
+            currentName = ""
+            currentTracks = []
+        }
+
+        for lineSub in raw.split(whereSeparator: \.isNewline) {
+            let line = String(lineSub)
+            if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard let kind = parts.first else { continue }
+            if kind == "P" {
+                flush()
+                if parts.count >= 3 && !parts[1].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    currentId = PlaylistSerializer.formUrlDecode(parts[1])
+                    let decodedName = PlaylistSerializer.formUrlDecode(parts[2]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    currentName = decodedName.isEmpty ? "Playlist" : decodedName
+                }
+            } else if kind == "T" {
+                if currentId != nil && parts.count >= 2 && !parts[1].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let uri = PlaylistSerializer.formUrlDecode(parts[1])
+                    let name = parts.count >= 3 ? PlaylistSerializer.formUrlDecode(parts[2]) : "Local Track"
+                    let source = parts.count >= 4 ? PlaylistSerializer.formUrlDecode(parts[3]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                    currentTracks.append(AudioTrack(uri: uri, name: name, source: source))
+                }
+            }
+        }
+        flush()
+        return result
+    }
+}
+
 public enum PlaylistSerializer {
     private static let formUnreserved: Set<UInt8> = {
         var set = Set<UInt8>()
@@ -200,6 +274,35 @@ public final class PlaylistNavigator {
             return order[cursor]
         }
         return order[0]
+    }
+
+    @discardableResult
+    public func selectTrackIndex(_ trackIndex: Int) -> Bool {
+        guard trackIndex >= 0 && trackIndex < trackCount else { return false }
+        guard let pos = order.firstIndex(of: trackIndex) else { return false }
+        cursor = pos
+        return true
+    }
+
+    public func moveTrack(from fromIndex: Int, to toIndex: Int) {
+        guard fromIndex >= 0 && fromIndex < trackCount,
+              toIndex >= 0 && toIndex < trackCount,
+              fromIndex != toIndex else {
+            return
+        }
+        func remap(_ idx: Int) -> Int {
+            if idx == fromIndex { return toIndex }
+            if fromIndex < toIndex && idx > fromIndex && idx <= toIndex { return idx - 1 }
+            if toIndex < fromIndex && idx >= toIndex && idx < fromIndex { return idx + 1 }
+            return idx
+        }
+        if shuffle {
+            order = order.map(remap)
+        } else {
+            let currentTrack = currentIndex() ?? 0
+            order = Array(0..<trackCount)
+            cursor = min(max(remap(currentTrack), 0), max(order.count - 1, 0))
+        }
     }
 
     public func reset() {

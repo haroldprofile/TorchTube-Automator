@@ -2,6 +2,12 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.6.0] - 2026-12-04
+### Added
+- **Multiple Named Playlists (Android & iOS):** Create, switch, rename, and delete named playlists via horizontal scrollable pill chips (`[Default (n)]`, `[+ New]`) and an overflow `⋯` options menu. Existing tracks migrate seamlessly into `"Default"`, and offline cache files are only deleted when no other playlist references them.
+- **Drag-to-Reorder Track Sequence (Android & iOS):** Added dedicated drag handles (`≡`) with haptic feedback and smooth elevation lift (`RecyclerView` + `ItemTouchHelper` on Android; SwiftUI `.onDrag`/`.onDrop` `DropDelegate` on iOS). Reordering while playing seamlessly tracks the currently playing song in its new index.
+- **Upgraded Playlist Track UI:** Redesigned track rows as rounded Material 3 / SwiftUI cards showing track order, platform source badge, subtitle, tap-to-play support, and a live `"PLAYING"` accent highlight on the active song.
+
 ## [2.5.0] - 2026-12-04
 ### Added
 - **Inline Cache Download Progress Animation (`CacheDownloadState`):** Added a non-blocking Material 3 `CircularProgressIndicator` inline beside the cache status text during offline caching, stopping cleanly on completion, cancellation, or error.

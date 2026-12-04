@@ -51,6 +51,7 @@ public final class RoutineExecutor: ObservableObject {
     @Published public private(set) var isTorchOn: Bool = false
     @Published public private(set) var torchBrightness: Int = 5
     @Published public private(set) var currentTrackTitle: String = ""
+    @Published public private(set) var currentPlayingUri: String = ""
     @Published public private(set) var lastError: String?
 
     public let prefs: Prefs
@@ -248,6 +249,19 @@ public final class RoutineExecutor: ObservableObject {
         return playCurrentPlaylistTrack(playlist: playlist)
     }
 
+    @discardableResult
+    public func playTrack(at index: Int) -> Bool {
+        let playlist = prefs.localPlaylist
+        guard playlist.indices.contains(index) else { return false }
+        let nav = ensureNavigator(playlist: playlist)
+        guard nav.selectTrackIndex(index) else { return false }
+        return playCurrentPlaylistTrack(playlist: playlist)
+    }
+
+    public func onPlaylistReordered(from fromIndex: Int, to toIndex: Int) {
+        navigator?.moveTrack(from: fromIndex, to: toIndex)
+    }
+
     public func invalidatePlaylist() {
         navigator = nil
     }
@@ -328,6 +342,7 @@ public final class RoutineExecutor: ObservableObject {
         player?.replaceCurrentItem(with: nil)
         player = nil
         currentTrackTitle = ""
+        currentPlayingUri = ""
         updateNowPlayingInfo(title: "", isPlaying: false)
     }
 
@@ -349,7 +364,7 @@ public final class RoutineExecutor: ObservableObject {
         playbackTask?.cancel()
         playbackTask = nil
 
-        return startAVPlayer(
+        let started = startAVPlayer(
             url: resolvedUrl,
             title: track.name,
             headers: [:],
@@ -364,6 +379,10 @@ public final class RoutineExecutor: ObservableObject {
                 self.stopLocalMediaPlayer()
             }
         }
+        if started {
+            currentPlayingUri = track.uri
+        }
+        return started
     }
 
     private func playYouTubeAudioOnly(urlString: String) {
