@@ -80,9 +80,9 @@ public struct ExtractedYouTubeAudio: Equatable, Sendable {
 
     public var fileExtension: String {
         let lower = mimeType.lowercased()
+        if isHLS || lower.contains("mpegurl") { return "m3u8" }
         if lower.contains("video/mp4") || lower == "mp4" { return "mp4" }
         if lower.contains("mpeg") || lower == "mp3" { return "mp3" }
-        if lower.contains("mpegurl") || isHLS { return "m3u8" }
         return "m4a"
     }
 }
