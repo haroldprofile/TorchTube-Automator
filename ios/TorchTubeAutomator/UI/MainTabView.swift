@@ -15,6 +15,8 @@ public struct MainTabView: View {
 
                 Group {
                     switch appState.selectedTab {
+                    case .home:
+                        HomeTabView()
                     case .control:
                         ControlTabView()
                     case .media:
@@ -227,8 +229,9 @@ public struct MainTabView: View {
 
     private var bottomTabBar: some View {
         HStack(spacing: 0) {
+            tabItem(tab: .home, title: "Home", systemImage: "power.circle.fill")
             tabItem(tab: .control, title: "Control", systemImage: "flashlight.on.fill")
-            tabItem(tab: .media, title: "Media & Sched", systemImage: "music.note.list")
+            tabItem(tab: .media, title: "Media", systemImage: "music.note.list")
             tabItem(tab: .remote, title: "Remote", systemImage: "dot.radiowaves.left.and.right")
         }
         .padding(.top, 6)

@@ -17,6 +17,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var suppressThemeEvents = false
     private var playlistAdapter: PlaylistAdapter? = null
     private var playlistTouchHelper: ItemTouchHelper? = null
+    private var homeGlowAnimators: List<ObjectAnimator> = emptyList()
 
     private var pendingAfterPermissions: (() -> Unit)? = null
     private var pendingAfterBtEnable: (() -> Unit)? = null
@@ -270,6 +272,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         bindBottomNavigation()
+        bindHomeTab()
         bindInitialState()
         bindThemeSwitcher()
         bindOnboardingActions()
@@ -284,6 +287,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     override fun onDestroy() {
+        stopHomeGlowAnimation()
         try {
             if (RemoteServer.hasBluetoothConnectPermission(this)) {
                 getBluetoothAdapter()?.cancelDiscovery()
@@ -328,6 +332,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindBottomNavigation() {
         binding.bottomNav.setOnItemSelectedListener { item ->
+            binding.tabHome.visibility =
+                if (item.itemId == R.id.nav_home) View.VISIBLE else View.GONE
             binding.tabControl.visibility =
                 if (item.itemId == R.id.nav_control) View.VISIBLE else View.GONE
             binding.tabMediaSchedule.visibility =
@@ -336,7 +342,107 @@ class MainActivity : AppCompatActivity() {
                 if (item.itemId == R.id.nav_remote) View.VISIBLE else View.GONE
             true
         }
-        binding.bottomNav.selectedItemId = R.id.nav_control
+        binding.bottomNav.selectedItemId = R.id.nav_home
+    }
+
+    private fun bindHomeTab() {
+        attach3dPressEffect(binding.btnHomePower)
+        binding.btnHomePower.setOnClickListener {
+            if (RoutineExecutor.isRoutineRunning) {
+                RoutineExecutor.executeStopRoutine(this)
+                syncManualControlsState()
+                syncHeroAndNowPlaying()
+            } else {
+                ensurePermissions(requiredRoutinePermissions()) {
+                    RoutineExecutor.executeStartRoutine(this)
+                    syncManualControlsState()
+                    syncHeroAndNowPlaying()
+                }
+            }
+        }
+    }
+
+    private fun syncHomePowerButton() {
+        val isOn = RoutineExecutor.isRoutineRunning
+        binding.btnHomePower.setBackgroundResource(
+            if (isOn) R.drawable.bg_power_3d_on else R.drawable.bg_power_3d_off
+        )
+        binding.tvHomePowerLabel.text = if (isOn) "ON" else "OFF"
+        val fgColor = if (isOn) Color.parseColor("#1A1000") else Color.parseColor("#CBD5E1")
+        binding.tvHomePowerLabel.setTextColor(fgColor)
+        binding.ivHomePowerIcon.imageTintList = ColorStateList.valueOf(
+            if (isOn) Color.parseColor("#1A1000") else Color.parseColor("#94A3B8")
+        )
+        binding.tvHomeStateBadge.text = getString(
+            if (isOn) R.string.home_state_on else R.string.home_state_off
+        )
+        binding.tvHomeStateBadge.setTextColor(
+            if (isOn) {
+                resolveThemeColor(com.google.android.material.R.attr.colorPrimary, Color.parseColor("#FF9F1C"))
+            } else {
+                resolveThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant, Color.parseColor("#94A3B8"))
+            }
+        )
+        binding.tvHomeActionHint.text = getString(
+            if (isOn) R.string.home_tap_to_stop else R.string.home_tap_to_start
+        )
+
+        val modeLabel = when (prefs.routineActionMode) {
+            RoutineActionMode.BOTH -> "Torch + Media"
+            RoutineActionMode.MEDIA_ONLY -> "Media Only"
+            RoutineActionMode.FLASHLIGHT_ONLY -> "Flashlight Only"
+        }
+        val subtitle = when {
+            isOn && RoutineExecutor.nowPlayingTitle.isNotBlank() ->
+                "$modeLabel • ${RoutineExecutor.nowPlayingTitle}"
+            prefs.routineActionMode.includesMedia -> {
+                val activePl = prefs.getActivePlaylist()
+                if (activePl.tracks.isNotEmpty()) "$modeLabel • ${activePl.name}" else modeLabel
+            }
+            else -> modeLabel
+        }
+        binding.tvHomeModeSummary.text = subtitle
+
+        if (isOn) {
+            startHomeGlowAnimation()
+        } else {
+            stopHomeGlowAnimation()
+        }
+    }
+
+    private fun startHomeGlowAnimation() {
+        if (homeGlowAnimators.isNotEmpty()) return
+        val glow = binding.viewHomePowerGlow
+        val sx = ObjectAnimator.ofFloat(glow, View.SCALE_X, 0.94f, 1.07f).apply {
+            duration = 1500
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val sy = ObjectAnimator.ofFloat(glow, View.SCALE_Y, 0.94f, 1.07f).apply {
+            duration = 1500
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val alpha = ObjectAnimator.ofFloat(glow, View.ALPHA, 0.55f, 1.0f).apply {
+            duration = 1500
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        homeGlowAnimators = listOf(sx, sy, alpha)
+        homeGlowAnimators.forEach { it.start() }
+    }
+
+    private fun stopHomeGlowAnimation() {
+        homeGlowAnimators.forEach { it.cancel() }
+        homeGlowAnimators = emptyList()
+        if (::binding.isInitialized) {
+            binding.viewHomePowerGlow.alpha = 0f
+            binding.viewHomePowerGlow.scaleX = 1f
+            binding.viewHomePowerGlow.scaleY = 1f
+        }
     }
 
     private fun bindInitialState() {
@@ -1668,6 +1774,7 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.now_playing_idle)
         }
         playlistAdapter?.updatePlayingUri(RoutineExecutor.currentPlayingUri)
+        syncHomePowerButton()
     }
 
     private fun syncListenerSwitch() {

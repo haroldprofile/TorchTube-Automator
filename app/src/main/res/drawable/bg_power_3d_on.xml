@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <layer-list>
+            <!-- Deep amber 3D base -->
+            <item android:top="6dp">
+                <shape android:shape="oval">
+                    <solid android:color="#8A3B04" />
+                </shape>
+            </item>
+            <!-- Depressed glowing face -->
+            <item android:top="7dp" android:bottom="3dp" android:left="2dp" android:right="2dp">
+                <shape android:shape="oval">
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#FFB74D"
+                        android:centerColor="#F5890A"
+                        android:endColor="#D96B00" />
+                    <stroke
+                        android:width="2dp"
+                        android:color="#FFE0A3" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <!-- Extruded 3D amber pedestal -->
+            <item android:top="8dp">
+                <shape android:shape="oval">
+                    <solid android:color="#A64805" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#7C3402" />
+                </shape>
+            </item>
+            <!-- Raised radiant 3D dome -->
+            <item android:bottom="10dp" android:left="1dp" android:right="1dp">
+                <shape android:shape="oval">
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#FFD06B"
+                        android:centerColor="#FF9F1C"
+                        android:endColor="#E87700" />
+                    <stroke
+                        android:width="2dp"
+                        android:color="#FFF0C2" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>

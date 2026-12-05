@@ -10,6 +10,7 @@ import UIKit
 #endif
 
 public enum MainTab: String, CaseIterable, Identifiable {
+    case home
     case control
     case media
     case remote
@@ -71,7 +72,7 @@ public struct InAppWebSessionRequest: Identifiable, Equatable {
 
 @MainActor
 public final class AppState: NSObject, ObservableObject {
-    public static let appVersion = "2.5.0"
+    public static let appVersion = "2.7.0"
 
     public static var isRunningUnitTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -85,7 +86,7 @@ public final class AppState: NSObject, ObservableObject {
     public let alarmScheduler: AlarmScheduler
 
     // Navigation & Theme
-    @Published public var selectedTab: MainTab = .control
+    @Published public var selectedTab: MainTab = .home
     @Published public var themeMode: AppThemeMode
 
     // Routine / Playback mirror state (forwarded from RoutineExecutor)

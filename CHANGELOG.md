@@ -2,6 +2,11 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.7.0] - 2026-12-06
+### Added
+- **Modern 3D Power ON/OFF Home Screen (Android & iOS):** Added a dedicated **Home** opening tab featuring a centered sculpted 3D tactile circular power button with extruded bevel shadow, press depression physics, haptic feedback, animated breathing amber glow halo when active, and live mode/playlist status subtitle.
+- **Android Home-Screen ON/OFF Widget (`TorchTubeWidgetProvider`):** Added a resizable 2×2 home-screen widget with a matching 3D circular ON/OFF button that toggles the full routine (respecting the selected Routine Action Mode) in one tap and automatically syncs state whenever the routine starts or stops from anywhere in the app, schedules, claps, voice, or remote.
+
 ## [2.6.0] - 2026-12-04
 ### Added
 - **Multiple Named Playlists (Android & iOS):** Create, switch, rename, and delete named playlists via horizontal scrollable pill chips (`[Default (n)]`, `[+ New]`) and an overflow `⋯` options menu. Existing tracks migrate seamlessly into `"Default"`, and offline cache files are only deleted when no other playlist references them.

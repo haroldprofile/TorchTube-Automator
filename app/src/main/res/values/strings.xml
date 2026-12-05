@@ -3,9 +3,18 @@
     <string name="app_name">TorchTube Automator</string>
     <string name="app_subtitle">Flashlight + YouTube &amp; Local Playlists</string>
 
+    <string name="tab_home">Home</string>
     <string name="tab_control">Control</string>
     <string name="tab_media">Media &amp; Sched</string>
     <string name="tab_remote">Remote</string>
+
+    <string name="home_state_on">ACTIVE • ON</string>
+    <string name="home_state_off">STANDBY • OFF</string>
+    <string name="home_tap_to_start">Tap to turn ON</string>
+    <string name="home_tap_to_stop">Tap to turn OFF</string>
+    <string name="home_cd_power_button">Toggle TorchTube routine ON or OFF</string>
+    <string name="widget_label">TorchTube ON/OFF</string>
+    <string name="widget_description">One-tap ON/OFF toggle for your TorchTube routine</string>
 
     <string name="theme_label">Display Theme</string>
     <string name="theme_dark">Dark</string>

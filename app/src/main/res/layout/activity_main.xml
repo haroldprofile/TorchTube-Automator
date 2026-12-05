@@ -63,7 +63,7 @@
                     android:background="?attr/colorPrimaryContainer"
                     android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
-                    android:text="v2.6.0"
+                    android:text="v2.7.0"
                     android:textColor="?attr/colorOnPrimaryContainer"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -91,18 +91,125 @@
         android:layout_height="1dp"
         android:background="?attr/colorOutline" />
 
-    <!-- 3-Tab Content Frame -->
+    <!-- 4-Tab Content Frame -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
+
+        <!-- TAB 0: HOME (Modern 3D ON/OFF Screen) -->
+        <LinearLayout
+            android:id="@+id/tabHome"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingVertical="20dp">
+
+            <TextView
+                android:id="@+id/tvHomeStateBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_badge"
+                android:letterSpacing="0.12"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="6dp"
+                android:text="@string/home_state_off"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <!-- 3D Power Button Assembly -->
+            <FrameLayout
+                android:layout_width="256dp"
+                android:layout_height="256dp"
+                android:layout_marginTop="24dp"
+                android:layout_marginBottom="20dp"
+                android:clipChildren="false"
+                android:clipToPadding="false">
+
+                <!-- Ambient breathing glow halo (visible when ON) -->
+                <View
+                    android:id="@+id/viewHomePowerGlow"
+                    android:layout_width="256dp"
+                    android:layout_height="256dp"
+                    android:layout_gravity="center"
+                    android:alpha="0.0"
+                    android:background="@drawable/bg_power_glow_ring" />
+
+                <!-- Outer recessed socket bezel -->
+                <View
+                    android:layout_width="214dp"
+                    android:layout_height="214dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_power_socket_ring" />
+
+                <!-- Tactile 3D Power Button -->
+                <LinearLayout
+                    android:id="@+id/btnHomePower"
+                    android:layout_width="192dp"
+                    android:layout_height="192dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_power_3d_off"
+                    android:clickable="true"
+                    android:contentDescription="@string/home_cd_power_button"
+                    android:elevation="12dp"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingBottom="10dp">
+
+                    <ImageView
+                        android:id="@+id/ivHomePowerIcon"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_power_symbol"
+                        app:tint="#94A3B8" />
+
+                    <TextView
+                        android:id="@+id/tvHomePowerLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:letterSpacing="0.14"
+                        android:text="OFF"
+                        android:textColor="#CBD5E1"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tvHomeActionHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/home_tap_to_start"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvHomeModeSummary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="2"
+                android:text="Both (Torch + Media)"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="13sp" />
+        </LinearLayout>
 
         <!-- TAB 1: CONTROL -->
         <androidx.core.widget.NestedScrollView
             android:id="@+id/tabControl"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:fillViewport="true">
+            android:fillViewport="true"
+            android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"

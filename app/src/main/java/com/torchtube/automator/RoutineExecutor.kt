@@ -149,6 +149,7 @@ object RoutineExecutor {
         }
 
         isRoutineRunning = true
+        TorchTubeWidgetProvider.updateAllWidgets(appContext)
         if (!mode.includesMedia) return
 
         wakeScreenBriefly(appContext)
@@ -209,6 +210,7 @@ object RoutineExecutor {
         }
 
         isRoutineRunning = false
+        TorchTubeWidgetProvider.updateAllWidgets(appContext)
         if (!mode.includesMedia) return
 
         stopLocalMediaPlayer()
