@@ -114,6 +114,15 @@
             </intent-filter>
         </receiver>
 
+        <activity
+            android:name=".WidgetConfigureActivity"
+            android:exported="true"
+            android:label="@string/widget_config_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".TorchTubeWidgetProvider"
             android:exported="true"
@@ -125,6 +134,32 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/torchtube_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TorchTubeWidget1x1Provider"
+            android:exported="true"
+            android:label="@string/widget_label_1x1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.torchtube.automator.action.WIDGET_TOGGLE_ROUTINE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/torchtube_widget_info_1x1" />
+        </receiver>
+
+        <receiver
+            android:name=".TorchTubeWidget2x1Provider"
+            android:exported="true"
+            android:label="@string/widget_label_2x1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.torchtube.automator.action.WIDGET_TOGGLE_ROUTINE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/torchtube_widget_info_2x1" />
         </receiver>
 
         <provider

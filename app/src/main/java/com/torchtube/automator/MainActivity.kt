@@ -1276,6 +1276,8 @@ class MainActivity : AppCompatActivity() {
                 R.id.btnModeFlashlightOnly -> RoutineActionMode.FLASHLIGHT_ONLY
                 else -> RoutineActionMode.BOTH
             }
+            syncHomePowerButton()
+            TorchTubeWidgetProvider.updateAllWidgets(this)
         }
 
         binding.sliderVolume.addOnChangeListener { _, value, fromUser ->

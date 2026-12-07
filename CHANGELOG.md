@@ -2,6 +2,13 @@
 
 All notable changes to **TorchTube Automator** are documented in this file.
 
+## [2.7.1] - 2026-12-07
+### Added
+- **Multi-Size & Multi-Style Android Widgets (1×1, 2×1, 2×2):**
+  - Added 3 dedicated widget sizes in the Android widget picker (`TorchTube ON/OFF (1×1)`, `2×1`, and `2×2`) plus automatic responsive layout adaptation when resized on the home screen.
+  - Added **Dark Mode**, **Light Mode**, and **Glassmorphism** widget visual themes with distinct 3D sculpted power buttons and container surfaces.
+  - Added a per-widget configuration screen (`WidgetConfigureActivity`) with live wallpaper-backed preview when placing a widget or long-pressing to reconfigure (`reconfigurable`).
+
 ## [2.7.0] - 2026-12-06
 ### Added
 - **Modern 3D Power ON/OFF Home Screen (Android & iOS):** Added a dedicated **Home** opening tab featuring a centered sculpted 3D tactile circular power button with extruded bevel shadow, press depression physics, haptic feedback, animated breathing amber glow halo when active, and live mode/playlist status subtitle.

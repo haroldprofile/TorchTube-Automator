@@ -13,8 +13,22 @@
     <string name="home_tap_to_start">Tap to turn ON</string>
     <string name="home_tap_to_stop">Tap to turn OFF</string>
     <string name="home_cd_power_button">Toggle TorchTube routine ON or OFF</string>
-    <string name="widget_label">TorchTube ON/OFF</string>
+    <string name="widget_label">TorchTube ON/OFF (2×2)</string>
+    <string name="widget_label_1x1">TorchTube ON/OFF (1×1)</string>
+    <string name="widget_label_2x1">TorchTube ON/OFF (2×1)</string>
     <string name="widget_description">One-tap ON/OFF toggle for your TorchTube routine</string>
+    <string name="widget_desc_1x1">Compact 1×1 3D power icon toggle</string>
+    <string name="widget_desc_2x1">Horizontal 2×1 3D power pill with ON/OFF status</string>
+    <string name="widget_desc_2x2">Full 2×2 3D power tile with ON/OFF and active mode</string>
+    <string name="widget_config_title">Widget Style</string>
+    <string name="widget_config_subtitle">Choose a look for this home-screen widget. Long-press the widget later to change it anytime.</string>
+    <string name="widget_style_dark">Dark Mode</string>
+    <string name="widget_style_dark_desc">Deep slate surface with 3D metallic power dome</string>
+    <string name="widget_style_light">Light Mode</string>
+    <string name="widget_style_light_desc">Crisp porcelain tile with bright sculpted dome</string>
+    <string name="widget_style_glass">Glassmorphism</string>
+    <string name="widget_style_glass_desc">Frosted translucent glass that floats over your wallpaper</string>
+    <string name="widget_btn_apply">Apply Widget</string>
 
     <string name="theme_label">Display Theme</string>
     <string name="theme_dark">Dark</string>

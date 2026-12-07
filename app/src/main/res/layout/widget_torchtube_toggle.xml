@@ -10,8 +10,8 @@
 
     <FrameLayout
         android:id="@+id/widgetPowerCircle"
-        android:layout_width="68dp"
-        android:layout_height="68dp"
+        android:layout_width="70dp"
+        android:layout_height="70dp"
         android:background="@drawable/bg_power_3d_off"
         android:paddingBottom="6dp">
 
@@ -32,16 +32,17 @@
         android:letterSpacing="0.12"
         android:text="OFF"
         android:textColor="#94A3B8"
-        android:textSize="13sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
     <TextView
-        android:id="@+id/widgetAppLabel"
+        android:id="@+id/widgetModeText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="TorchTube"
+        android:text="Torch + Media"
         android:textColor="#64748B"
         android:textSize="10sp" />
 </LinearLayout>
